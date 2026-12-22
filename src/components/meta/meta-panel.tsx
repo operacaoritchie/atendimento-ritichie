@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Disclosure } from '@/components/ui/disclosure';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMe, useStages } from '@/hooks/useCrm';
 import { useMetaActions, useMetaOverview, useMetaSettings, useMetaSync, type MetaOverview } from '@/hooks/useMeta';
@@ -163,6 +164,8 @@ export function MetaPanel() {
       : { text: 'WhatsApp enviando de verdade', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' };
 
   const openStages = stages.filter((st) => st.kind !== 'lost');
+  /** Eventos que deram erro de verdade (os de teste não contam); aparece na etiqueta mesmo com o bloco fechado. */
+  const failedEvents = overview.data ? total(overview.data, 'failed', 'lead_form') + total(overview.data, 'failed', 'whatsapp') : 0;
 
   return (
     <section className="mt-8" id="meta">
@@ -251,9 +254,11 @@ export function MetaPanel() {
           </div>
         )}
 
-        <div>
-          <h3 className="text-xs font-semibold text-muted-foreground">Qual evento cada etapa envia</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+        <Disclosure
+          title="Qual evento cada etapa envia"
+          hint={`${openStages.length} ${openStages.length === 1 ? 'etapa' : 'etapas'}, uma escolha para formulário e outra para WhatsApp`}
+        >
+          <p className="text-xs text-muted-foreground">
             Cada caminho tem a sua coluna e só oferece o que a Meta aceita nele. O evento “Lead” a Zernio já cria sozinha para
             cada formulário preenchido. Cada evento sai uma vez por lead e por caminho.
           </p>
@@ -303,7 +308,7 @@ export function MetaPanel() {
               A coluna WhatsApp só envia depois de ligar “Enviar também pela conversa do WhatsApp”.
             </p>
           )}
-        </div>
+        </Disclosure>
 
         {isAdmin && (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -337,30 +342,37 @@ export function MetaPanel() {
           </div>
         )}
 
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-muted-foreground">Saúde do envio</h3>
-            <div className="flex gap-2">
-              {isAdmin && (overview.data?.events ?? []).some((e) => e.status === 'failed') && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={retryFailed.isPending}
-                  onClick={() => void run(retryFailed.mutateAsync().then(() => sync({ silent: true })), 'Eventos com erro voltaram para a fila')}
-                >
-                  Tentar de novo os erros
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" disabled={syncing || (!s.enabled && !waOn)} onClick={() => void sync()}>
-                <RefreshCw className={cn('size-4', syncing && 'animate-spin')} />
-                Sincronizar agora
+        <Disclosure
+          title="Saúde do envio"
+          hint="Quantos eventos saíram, quais estão na fila e quais deram erro"
+          badge={
+            failedEvents > 0 ? (
+              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-400">
+                {failedEvents} com erro
+              </span>
+            ) : null
+          }
+        >
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isAdmin && (overview.data?.events ?? []).some((e) => e.status === 'failed') && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={retryFailed.isPending}
+                onClick={() => void run(retryFailed.mutateAsync().then(() => sync({ silent: true })), 'Eventos com erro voltaram para a fila')}
+              >
+                Tentar de novo os erros
               </Button>
-            </div>
+            )}
+            <Button size="sm" variant="ghost" disabled={syncing || (!s.enabled && !waOn)} onClick={() => void sync()}>
+              <RefreshCw className={cn('size-4', syncing && 'animate-spin')} />
+              Sincronizar agora
+            </Button>
           </div>
           <div className="mt-2">
             {overview.data ? <Health o={overview.data} showWhatsApp={waOn || overview.data.ctwa > 0} /> : <Skeleton className="h-32 w-full rounded-lg" />}
           </div>
-        </div>
+        </Disclosure>
       </div>
     </section>
   );

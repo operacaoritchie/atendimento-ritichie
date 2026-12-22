@@ -5,6 +5,7 @@ import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
+import { Disclosure } from '@/components/ui/disclosure';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMe } from '@/hooks/useCrm';
 import { useMcpGrants, useMcpSettings, useRevokeMcpGrant, useSaveMcpSettings, type McpGrant } from '@/hooks/useMcp';
@@ -113,9 +114,11 @@ function Switch({
 
 function ToolList({ s }: { s: McpSwitches }) {
   return (
-    <div>
-      <p className="text-sm font-medium">O que o assistente pode fazer</p>
-      <div className="mt-2 divide-y divide-[var(--chat-border)] rounded-lg border border-[var(--chat-border)]">
+    <Disclosure
+      title="O que o assistente pode fazer"
+      hint="Consultar, alterar dados e enviar mensagens, e o que ele nunca faz"
+    >
+      <div className="divide-y divide-[var(--chat-border)] rounded-lg border border-[var(--chat-border)]">
         {KINDS.map((kind) => {
           const on = kindEnabled(kind, s);
           return (
@@ -144,7 +147,7 @@ function ToolList({ s }: { s: McpSwitches }) {
         })}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Nunca faz: {MCP_NEVER.charAt(0).toLowerCase() + MCP_NEVER.slice(1)}</p>
-    </div>
+    </Disclosure>
   );
 }
 
