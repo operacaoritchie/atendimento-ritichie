@@ -56,6 +56,23 @@ async function errorOf(res: Response, fallback: string): Promise<Error> {
   return new Error(j?.error || fallback);
 }
 
+/**
+ * Situação real deste aparelho:
+ *  - off: não está ligado aqui;
+ *  - on: ligado aqui e guardado no servidor (é o que faz a notificação chegar);
+ *  - unsaved: ligado aqui, mas o servidor não tem o aparelho e não conseguiu guardar agora.
+ */
+export type PushStatus = 'off' | 'on' | 'unsaved';
+
+/** Confere com o servidor e, se faltar lá, guarda de novo. Não pede permissão: só age no que já estava ligado. */
+export async function syncPush(): Promise<PushStatus> {
+  if (!getPushSupport().supported || Notification.permission !== 'granted') return 'off';
+  const sub = await currentSubscription();
+  if (!sub) return 'off';
+  const res = await post('/api/push/subscribe', sub.toJSON()).catch(() => null);
+  return res?.ok ? 'on' : 'unsaved';
+}
+
 /** Pede permissão, assina e guarda no servidor. Precisa ser chamado por um toque do usuário. */
 export async function enablePush(): Promise<void> {
   const support = getPushSupport();

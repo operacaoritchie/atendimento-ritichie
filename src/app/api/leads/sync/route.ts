@@ -4,13 +4,15 @@ import { instagramLeadFresh, instagramRefresh } from '@/lib/instagram-lead';
 import { parseLeadForm } from '@/lib/lead-form';
 import { ctwaCapturedAt } from '@/lib/meta-capi';
 import { computeMessageStats, type Direction } from '@/lib/message-stats';
-import { canSeeChannel } from '@/lib/crm-access';
+import { canSeeChannel, seesAllLeads } from '@/lib/crm-access';
 import { getAccess } from '@/lib/server/access';
 import { importFormLeads, readBlocklist, type FormImportResult } from '@/lib/server/form-leads';
+import { saveLeads, sessionlessDb } from '@/lib/server/server-leads';
 import { fetchMessageAccounts, readSettings } from '@/lib/server/settings';
 import { hasApiKey, missingKeyResponse, passthrough, zernioFetch } from '@/lib/server/zernio';
 import { createClient } from '@/lib/supabase/server';
 import type { Conversation, Message } from '@/lib/types';
+import { SYSTEM_PARTICIPANTS, type ServerLead } from '@/lib/webhook-lead';
 
 const MAX_PAGES = 5;
 const MAX_INSTAGRAM_PAGES = 3;
@@ -19,8 +21,6 @@ const CONCURRENCY = 5;
 /** Leads whose messages are read per sync, so the first runs fill in the history gradually. */
 const MAX_STATS_PER_SYNC = 10;
 const MESSAGES_PAGE = 100;
-/** Meta's own service chat, not a customer. */
-const SYSTEM_PARTICIPANTS = new Set(['WhatsApp Business']);
 
 interface ConversationsPage {
   data?: Conversation[];
@@ -83,6 +83,49 @@ function sourceOf(conv: Conversation) {
   return Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined));
 }
 
+function toServerLead(conv: Conversation, answers?: Record<string, string> | null): ServerLead {
+  return {
+    account_id: conv.accountId,
+    conversation_id: conv.id,
+    phone: conv.participantUsername ?? null,
+    name: conv.participantName ?? null,
+    last_message: conv.lastMessage?.slice(0, 500) ?? null,
+    last_message_at: conv.updatedTime,
+    picture_url: conv.participantPicture ?? null,
+    source: sourceOf(conv),
+    form_answers: answers ?? {},
+    ctwa_captured_at: ctwaCapturedAt(conv.metadata, conv.updatedTime),
+  };
+}
+
+/**
+ * Quem só vê os próprios leads não enxerga os dos outros nem os sem dono: para ele, todos parecem novos, e o
+ * banco recusaria criá-los. O servidor grava por ele, com a automação de responsável valendo como sempre.
+ * Primeiro pergunta quais faltam de verdade, para só ler na Zernio o formulário desses.
+ */
+async function createAsServer(conversations: Conversation[]): Promise<number> {
+  const token = process.env.PUSH_WEBHOOK_TOKEN;
+  const db = sessionlessDb();
+  if (!token || !db || conversations.length === 0) return 0;
+  try {
+    const known = await saveLeads(db, token, conversations.map((c) => toServerLead(c)), { touchOnly: true });
+    const missing = conversations.filter((c) => known.get(c.id) === 'missing');
+    const leads: ServerLead[] = [];
+    let formFetches = 0;
+    await inChunks(missing, CONCURRENCY, async (conv) => {
+      const answers =
+        parseLeadForm(conv.lastMessage) ?? (formFetches++ < MAX_FORM_FETCHES ? await findFormAnswers(conv) : null);
+      leads.push(toServerLead(conv, answers));
+    });
+    const saved = await saveLeads(db, token, leads);
+    return [...saved.values()].filter((r) => r === 'created' || r === 'merged').length;
+  } catch (err) {
+    // Não derruba a rodada: os leads da pessoa continuam sendo atualizados e a próxima rodada tenta de novo.
+    console.error('sync: leads não criados pelo servidor', err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
+
 /** Pulls WhatsApp conversations from Zernio and keeps one lead per conversation. */
 // Sincronização com muitas chamadas à Zernio: dá fôlego sem deixar a rota pendurada até o limite da plataforma.
 export const maxDuration = 120;
@@ -94,6 +137,7 @@ export async function POST(req: Request) {
   const access = await getAccess();
   if (access instanceof Response) return access;
   const seesWhatsApp = canSeeChannel(access.member, 'whatsapp');
+  const seesAll = seesAllLeads(access.member);
 
   const accountsResult = await fetchMessageAccounts();
   if (accountsResult instanceof Response) return accountsResult;
@@ -165,7 +209,9 @@ export async function POST(req: Request) {
   }
 
   // Conversa nova de quem já tem card do formulário: o card ganha a conversa, não nasce outro.
-  const allFresh = customers.filter((c) => !existing.has(`${c.accountId}:${c.id}`));
+  const unseen = customers.filter((c) => !existing.has(`${c.accountId}:${c.id}`));
+  const createdByServer = seesAll || !seesWhatsApp ? 0 : await createAsServer(unseen);
+  const allFresh = seesAll ? unseen : [];
   const usedCards = new Set<string>();
   const merges: { cardId: string; conv: Conversation }[] = [];
   const fresh: Conversation[] = [];
@@ -302,7 +348,8 @@ export async function POST(req: Request) {
   // Formulários da Meta que ainda não viraram conversa entram no pipeline como card "só formulário".
   let forms: FormImportResult = { created: 0, linked: 0 };
   const waAccountId = [...selected][0];
-  if (seesWhatsApp && waAccountId) {
+  // Só com quem vê todos os leads: quem não vê gastaria a vez da leitura e o banco recusaria os cards.
+  if (seesWhatsApp && seesAll && waAccountId) {
     try {
       forms = await importFormLeads(supabase, { accountId: waAccountId, stageId: stage.id, now: new Date() });
     } catch {
@@ -343,7 +390,7 @@ export async function POST(req: Request) {
   });
 
   return Response.json({
-    created: seesWhatsApp ? rows.length : 0,
+    created: (seesWhatsApp ? rows.length : 0) + createdByServer,
     merged,
     forms,
     updated: changed.length + instagramUpdated,

@@ -6,6 +6,7 @@ import { crmKeys, SYNC_INTERVAL_MS, useLeadSync, useMe } from '@/hooks/useCrm';
 import { useMetaSettings, useMetaSync } from '@/hooks/useMeta';
 import { usageKey, useUsageSync } from '@/hooks/useUsage';
 import { conversationsSignature } from '@/lib/live';
+import { syncPush } from '@/lib/push-client';
 import { createClient } from '@/lib/supabase/client';
 import type { Conversation } from '@/lib/types';
 
@@ -56,6 +57,11 @@ export function LiveUpdates() {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
+  }, [enabled]);
+
+  // Notificações: aparelho já ligado confirma o registro no servidor a cada abertura (conserta cadastro perdido).
+  useEffect(() => {
+    if (enabled) void syncPush().catch(() => {});
   }, [enabled]);
 
   // Consumo de mensagens: lê da Zernio o que o CRM ainda não viu (recebidas, envios de fora).

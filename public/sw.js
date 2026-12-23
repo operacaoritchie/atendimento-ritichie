@@ -2,6 +2,11 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
+// Safari (iPhone, iPad e Mac): depois de três avisos recebidos sem mostrar notificação, a Apple apaga o cadastro
+// do aparelho. Lá a notificação aparece sempre, mesmo com o CRM aberto na frente.
+const MUST_ALWAYS_SHOW =
+  /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(self.navigator.userAgent);
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -22,7 +27,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
       // Com o CRM aberto e à frente, a própria página já avisa: não duplica.
-      if (!data.force) {
+      if (!data.force && !MUST_ALWAYS_SHOW) {
         const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         if (clients.some((c) => c.visibilityState === 'visible' && c.focused)) return;
       }

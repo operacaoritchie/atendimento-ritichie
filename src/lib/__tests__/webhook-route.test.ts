@@ -23,6 +23,7 @@ const event = {
     platform: 'whatsapp',
     direction: 'incoming',
     text: 'Oi',
+    sentAt: '2026-12-22T12:00:00.000Z',
     sender: { id: '5511999990000', name: 'Maria' },
   },
   conversation: { id: CONV, status: 'active' },
@@ -52,6 +53,7 @@ beforeEach(() => {
   rpc.mockImplementation(async (name: string) => {
     if (name === 'push_webhook_is_blocked') return { data: false };
     if (name === 'push_webhook_targets') return { data: [{ endpoint: 'https://push.test/1', p256dh: 'k', auth: 'a' }] };
+    if (name === 'server_save_leads') return { data: [{ conversation_id: CONV, result: 'created' }] };
     return { data: null };
   });
 });
@@ -130,5 +132,38 @@ describe('webhook da Zernio', () => {
       p_token: 'token-de-teste',
       p_endpoints: ['https://push.test/1'],
     });
+  });
+
+  it('mensagem recebida grava o lead no servidor, com o token', async () => {
+    const body = JSON.stringify(event);
+    const res = await post(body, sign(body));
+    expect(((await res.json()) as { lead?: string }).lead).toBe('created');
+    expect(rpc).toHaveBeenCalledWith('server_save_leads', {
+      p_token: 'token-de-teste',
+      p_leads: [expect.objectContaining({ account_id: ACC, conversation_id: CONV, phone: '+5511999990000' })],
+      p_touch_only: false,
+    });
+  });
+
+  it('sem nenhum aparelho cadastrado o lead é gravado do mesmo jeito', async () => {
+    rpc.mockImplementation(async (name: string) =>
+      name === 'server_save_leads' ? { data: [{ conversation_id: CONV, result: 'created' }] } : { data: [] },
+    );
+    const body = JSON.stringify(event);
+    expect(await (await post(body, sign(body))).json()).toMatchObject({ ok: true, lead: 'created', sent: 0 });
+  });
+
+  it('falha ao gravar o lead não impede a notificação', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    rpc.mockImplementation(async (name: string) =>
+      name === 'server_save_leads'
+        ? { data: null, error: { message: 'x' } }
+        : { data: [{ endpoint: 'https://push.test/1', p256dh: 'k', auth: 'a' }] },
+    );
+    const body = JSON.stringify(event);
+    const res = await post(body, sign(body));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ lead: 'error', sent: 1 });
+    log.mockRestore();
   });
 });

@@ -49,7 +49,7 @@ npm run dev        # http://localhost:4100
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave pública do Supabase (pode ir ao navegador) | Sim |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Notificações push | Só para push |
 | `ZERNIO_WEBHOOK_SECRET` | Confere a assinatura do webhook da Zernio | Só para push |
-| `PUSH_WEBHOOK_TOKEN` | Segredo que o webhook apresenta ao banco | Só para push |
+| `PUSH_WEBHOOK_TOKEN` | Segredo que o servidor apresenta ao banco (notificações e criação de leads quando a mensagem chega) | Para push e leads no servidor |
 | `ZERNIO_API_URL` | Outro endereço da API (padrão `https://zernio.com/api`) | Não |
 | `NEXT_PUBLIC_WHATSAPP_CALLING_ENABLED` | `true` liga o discador de ligações do WhatsApp | Não |
 
