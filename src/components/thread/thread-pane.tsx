@@ -315,8 +315,9 @@ export function ThreadPane({
   // country supports business-initiated calling (Meta blocks US/CA/EG/VN/NG;
   // the business number is the WhatsApp account's username digits).
   const isWhatsAppThread = conversation.platform === 'whatsapp' && !!conversation.participantId;
+  // Ligação falada pelo navegador, ainda em teste: só administrador (a rota da sessão de áudio confere o mesmo).
   const canCall =
-    process.env.NEXT_PUBLIC_WHATSAPP_CALLING_ENABLED === 'true' &&
+    me?.role === 'admin' &&
     isWhatsAppThread &&
     !isBicBlocked(countryCodeFromE164(account?.username ?? ''));
 

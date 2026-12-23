@@ -26,6 +26,21 @@ class Capture extends AudioWorkletProcessor {
 registerProcessor('call-capture', Capture);
 `;
 
+async function askMicrophone(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    const name = err instanceof DOMException ? err.name : '';
+    if (name === 'NotAllowedError') {
+      throw new Error('O navegador bloqueou o microfone. Libere o microfone para o CRM e tente de novo.');
+    }
+    if (name === 'NotFoundError') throw new Error('Nenhum microfone encontrado neste aparelho.');
+    throw new Error('Não foi possível usar o microfone. Veja se outro programa está usando.');
+  }
+}
+
 export interface BrowserCallHandlers {
   onState?: (state: CallState) => void;
   /** Cada pacote de voz do cliente que chegou (volume médio de 0 a 1). */
@@ -47,10 +62,11 @@ export class BrowserCall {
 
   /**
    * Chamar dentro de um clique (o navegador só libera som e microfone assim). `source` troca o microfone por
-   * outra origem de som, usada no teste automático.
+   * outra origem de som, usada no teste automático. O canal pode chegar depois (`Promise`): som e microfone são
+   * pedidos antes de qualquer espera, senão o iPhone entende que não houve clique.
    */
   static async start(
-    topic: string,
+    topic: string | Promise<string>,
     handlers: BrowserCallHandlers = {},
     source?: (context: AudioContext) => AudioNode,
   ): Promise<BrowserCall> {
@@ -62,12 +78,10 @@ export class BrowserCall {
       if (source) {
         input = source(context);
       } else {
-        call.stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        });
+        call.stream = await askMicrophone();
         input = context.createMediaStreamSource(call.stream);
       }
-      await call.join(topic);
+      await call.join(await topic);
       await call.capture(input);
       return call;
     } catch (err) {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, ChevronDown, Phone, PhoneOff, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,31 +11,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { BrowserCall } from '@/lib/calls/browser-call';
+import { formatPhonePretty } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
- * Outbound WhatsApp Business Call dial pad.
+ * Ligação de WhatsApp pelo número oficial, falada pelo próprio navegador.
  *
- * Flow:
- *   1. Opens prefilled with the conversation contact and immediately checks
- *      call permission + a best-effort cost estimate.
- *   2a. need_permission: explains WhatsApp's consent model, shows the
- *       remaining prompt budget, and sends the consent prompt. After sending
- *       we POLL the permission state so the moment the contact taps Allow the
- *       button flips to "Ligar agora" by itself.
- *   2b. ready: optional per-call overrides (forward destination, recording),
- *       then "Ligar agora".
- *   3. in_call: the dialog stays open with a live status view (Ringing,
- *      Connected, Ended + reason) polled from the call record.
+ *   1. Abre com o contato da conversa e já confere a permissão e o custo estimado.
+ *   2. Sem permissão: explica a regra do WhatsApp, envia o pedido e espera a pessoa tocar em Permitir.
+ *   3. Com permissão: pede o microfone, liga e mostra o andamento. A voz passa por `BrowserCall`.
+ * Fechar a janela com a ligação em andamento desliga.
  */
 
 interface PermissionAction {
@@ -58,7 +46,6 @@ interface EstimateResponse {
 interface LiveCall {
   status: 'ringing' | 'answered' | 'ended' | 'failed';
   answeredAt?: string;
-  transferStartedAt?: string;
   endReason?: 'hangup' | 'no_answer' | 'rejected' | 'error';
   durationSeconds?: number;
 }
@@ -81,8 +68,6 @@ const END_REASON_LABEL: Record<string, string> = {
 
 const DEFAULT_PROMPT_BODY = 'Gostaríamos de ligar para você sobre o seu contato. Toque em Permitir para aceitar.';
 
-const FORWARD_DEST_PATTERN = /^(tel:\+\d{6,}|sip:[^\s]+|wss:\/\/[^\s]+|\+\d{6,15})$/;
-
 /** "1 of 2 left this week" style summary for the consent-prompt budget. */
 function promptBudget(perms: PermissionResponse | null): string | null {
   const limits = perms?.actions?.find(
@@ -103,41 +88,18 @@ function promptBudget(perms: PermissionResponse | null): string | null {
   return parts.length ? `Limite de pedidos: ${parts.join(' · ')}.` : null;
 }
 
-/** Tiny labeled DropdownMenu picker (this repo has no Select component). */
-function OptionPicker<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (v: T) => void;
-}) {
-  const current = options.find((o) => o.value === value);
-  return (
-    <div className="space-y-1">
-      <Label className="text-xs">{label}</Label>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={label}
-          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 text-sm hover:bg-[var(--chat-hover)]"
-        >
-          <span className="truncate">{current?.label}</span>
-          <ChevronDown className="size-4 shrink-0 opacity-60" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {options.map((o) => (
-            <DropdownMenuItem key={o.value} onSelect={() => onChange(o.value)}>
-              {o.label}
-              <Check className={cn('ml-auto size-3.5', value !== o.value && 'opacity-0')} />
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await r.json().catch((): null => null)) as (T & { error?: { message?: string } | string }) | null;
+  if (!r.ok || !data) {
+    const message = typeof data?.error === 'string' ? data.error : data?.error?.message;
+    throw new Error(message || 'Não foi possível fazer a ligação');
+  }
+  return data;
 }
 
 export function CallDialpadDialog({
@@ -159,17 +121,24 @@ export function CallDialpadDialog({
   const [state, setState] = useState<DialState>('idle');
   const [busy, setBusy] = useState(false);
 
-  // Per-call overrides, behind a collapsed "Opções avançadas" disclosure.
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [destMode, setDestMode] = useState<'default' | 'custom'>('default');
-  const [customDest, setCustomDest] = useState('');
-  const [recordMode, setRecordMode] = useState<'default' | 'on' | 'off'>('default');
+  const voice = useRef<BrowserCall | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const [callId, setCallId] = useState<string | null>(null);
   const [liveCall, setLiveCall] = useState<LiveCall | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
-  const customDestValid = FORWARD_DEST_PATTERN.test(customDest.trim());
+  const stopVoice = useCallback(async (hangup: boolean) => {
+    const current = voice.current;
+    voice.current = null;
+    setMuted(false);
+    setReconnecting(false);
+    await current?.stop(hangup);
+  }, []);
+
+  // Fechou a janela ou saiu da página: desliga.
+  useEffect(() => () => void voice.current?.stop(true), []);
 
   /**
    * Permission probe. Returns true when start_call is allowed, false when a
@@ -189,6 +158,9 @@ export function CallDialpadDialog({
         throw new Error(
           'Ligações de saída não estão disponíveis neste número. A Meta não permite ligações iniciadas por empresas a partir de números dos EUA, CA, EG, VN ou NG. Receber ligações continua funcionando.',
         );
+      }
+      if (/calling (api )?not enabled|138000/i.test(raw)) {
+        throw new Error('As ligações deste número ainda não foram ativadas na Zernio.');
       }
       throw new Error(raw || 'Não foi possível verificar a permissão de ligação. Tente de novo.');
     }
@@ -263,8 +235,13 @@ export function CallDialpadDialog({
           );
           const d = (await r.json().catch((): null => null)) as { call?: LiveCall } | null;
           if (d?.call) {
-            setLiveCall(d.call);
-            if (d.call.status === 'ended' || d.call.status === 'failed') clearInterval(t);
+            const next = d.call;
+            // A voz conecta antes de a Zernio atualizar o registro: não volta de "atendida" para "chamando".
+            setLiveCall((prev) => (prev?.status === 'answered' && next.status === 'ringing' ? prev : next));
+            if (next.status === 'ended' || next.status === 'failed') {
+              clearInterval(t);
+              void stopVoice(false);
+            }
           }
         } catch {
           /* transient; keep polling */
@@ -272,7 +249,7 @@ export function CallDialpadDialog({
       })();
     }, 2000);
     return () => clearInterval(t);
-  }, [state, callId, accountId]);
+  }, [state, callId, accountId, stopVoice]);
 
   // Local duration ticker while connected.
   useEffect(() => {
@@ -330,43 +307,41 @@ export function CallDialpadDialog({
     }
   };
 
-  /** Place the call; the bridge to your destination happens server-side. */
+  /** Microfone primeiro: sem ele a ligação nem é feita, e ninguém atende um telefone mudo. */
   const placeCall = async () => {
     setState('placing');
     setBusy(true);
     try {
-      const forwardTo =
-        destMode === 'custom' && customDestValid
-          ? customDest.trim().startsWith('+')
-            ? `tel:${customDest.trim()}`
-            : customDest.trim()
-          : undefined;
-      const r = await fetch('/api/whatsapp/calls', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accountId,
-          to,
-          ...(forwardTo ? { forwardTo } : {}),
-          ...(recordMode !== 'default' ? { recordOverride: recordMode === 'on' } : {}),
-        }),
+      const session = postJson<{ topic: string; mediaUrl: string }>('/api/whatsapp/calls/browser-session', {});
+      session.catch(() => {}); // o erro aparece no `await` abaixo
+      voice.current = await BrowserCall.start(
+        session.then((x) => x.topic),
+        {
+          onState: (next) => {
+            setReconnecting(next === 'reconnecting');
+            if (next === 'connected') {
+              setLiveCall((prev) =>
+                prev?.status === 'answered' ? prev : { status: 'answered', answeredAt: new Date().toISOString() },
+              );
+            } else if (next === 'ended') {
+              setLiveCall((prev) => (prev?.status === 'ended' ? prev : { ...prev, status: 'ended' }));
+              void stopVoice(false);
+            }
+          },
+        },
+      );
+      const data = await postJson<{ callId?: string }>('/api/whatsapp/calls', {
+        accountId,
+        to,
+        forwardTo: (await session).mediaUrl,
+        recordOverride: false,
       });
-      const data = (await r.json().catch((): null => null)) as {
-        error?: { message?: string } | string;
-        callId?: string;
-      } | null;
-      if (!r.ok) {
-        const msg =
-          typeof data?.error === 'string'
-            ? data.error
-            : (data?.error?.message ?? 'Não foi possível fazer a ligação');
-        throw new Error(msg);
-      }
-      setCallId(data?.callId ?? null);
+      setCallId(data.callId ?? null);
       setLiveCall({ status: 'ringing' });
       setElapsed(0);
       setState('in_call');
     } catch (e: unknown) {
+      await stopVoice(false);
       toast.error(e instanceof Error ? e.message : 'Não foi possível fazer a ligação');
       setState('ready');
     } finally {
@@ -374,14 +349,28 @@ export function CallDialpadDialog({
     }
   };
 
+  const hangUp = () => {
+    void stopVoice(true);
+    // Pela operadora também: enquanto chama ainda não existe conexão de voz para avisar.
+    if (callId) {
+      void postJson(`/api/whatsapp/calls/${encodeURIComponent(callId)}/end?accountId=${encodeURIComponent(accountId)}`, {}).catch(
+        () => {},
+      );
+    }
+    setLiveCall((prev) => ({ ...prev, status: 'ended', endReason: 'hangup' }));
+  };
+
   const budget = promptBudget(perms);
   const connected = liveCall?.status === 'answered';
   const done = liveCall?.status === 'ended' || liveCall?.status === 'failed';
   const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
 
+  const live = state === 'placing' || (state === 'in_call' && !done);
+
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open onOpenChange={(o) => !o && !live && onClose()}>
+      {/* Em ligação, só o botão Desligar fecha: um toque fora não pode derrubar a conversa. */}
+      <DialogContent className="sm:max-w-md" showCloseButton={!live}>
         <DialogHeader>
           <DialogTitle>
             {state === 'in_call'
@@ -416,7 +405,7 @@ export function CallDialpadDialog({
               )}
             </div>
             <div className="text-center">
-              <div className="font-mono text-sm">{to}</div>
+              <div className="text-sm font-medium">{formatPhonePretty(to)}</div>
               <div className="mt-1 text-sm text-muted-foreground">
                 {done
                   ? `${END_REASON_LABEL[liveCall?.endReason || ''] || 'Encerrada'}${
@@ -425,12 +414,14 @@ export function CallDialpadDialog({
                         : ''
                     }`
                   : connected
-                    ? `Conectada${liveCall?.transferStartedAt ? ', encaminhada para o seu destino' : ''} · ${mmss}`
-                    : 'Chamando no WhatsApp deles…'}
+                    ? reconnecting
+                      ? 'Reconectando…'
+                      : `Conectada · ${mmss}`
+                    : 'Chamando no WhatsApp do contato…'}
               </div>
               {!done && !connected && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Quando atenderem, a ligação é encaminhada para o destino configurado.
+                  Quando a pessoa atender, fale normalmente: a voz passa por este aparelho. Use fone para não dar eco.
                 </p>
               )}
             </div>
@@ -496,67 +487,20 @@ export function CallDialpadDialog({
                     direto na sua conta de WhatsApp.
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced((v) => !v)}
-                  className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <SlidersHorizontal className="size-3.5" />
-                  Opções avançadas
-                  <ChevronDown
-                    className={cn('size-3.5 transition-transform', showAdvanced && 'rotate-180')}
-                  />
-                </button>
-                {showAdvanced && (
-                  <div className="space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <OptionPicker
-                        label="Encaminhar a ligação para"
-                        value={destMode}
-                        options={[
-                          { value: 'default', label: 'Destino padrão' },
-                          { value: 'custom', label: 'Personalizado (só esta ligação)' },
-                        ]}
-                        onChange={setDestMode}
-                      />
-                      <OptionPicker
-                        label="Gravação"
-                        value={recordMode}
-                        options={[
-                          { value: 'default', label: 'Padrão do número' },
-                          { value: 'on', label: 'Gravar esta ligação' },
-                          { value: 'off', label: "Não gravar" },
-                        ]}
-                        onChange={setRecordMode}
-                      />
-                    </div>
-                    {destMode === 'custom' && (
-                      <div>
-                        <Input
-                          aria-label="Destino da ligação"
-                          value={customDest}
-                          onChange={(e) => setCustomDest(e.target.value)}
-                          placeholder="+5511999999999, sip:agente@host ou wss://…"
-                          className="bg-[var(--chat-surface)]"
-                        />
-                        {customDest.trim() && !customDestValid && (
-                          <p className="mt-1 text-xs text-destructive">
-                            Use an E.164 number (+...), sip: URI, or wss:// URL.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                <p className="text-xs text-muted-foreground">
+                  Você fala por este aparelho e o contato vê o número oficial da empresa. A ligação não é gravada.
+                </p>
               </div>
             )}
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            {state === 'in_call' && done ? 'Fechar' : state === 'in_call' ? 'Dispensar' : 'Cancelar'}
-          </Button>
+          {!live && (
+            <Button variant="ghost" onClick={onClose}>
+              {state === 'in_call' ? 'Fechar' : 'Cancelar'}
+            </Button>
+          )}
           {state === 'idle' || state === 'checking' ? (
             <Button onClick={() => void check()} disabled={!to || busy}>
               {busy ? 'Verificando…' : 'Verificar permissão'}
@@ -572,7 +516,7 @@ export function CallDialpadDialog({
           ) : state === 'ready' || state === 'placing' ? (
             <Button
               onClick={() => void placeCall()}
-              disabled={busy || (destMode === 'custom' && !customDestValid)}
+              disabled={busy}
             >
               {state === 'placing' || busy ? 'Ligando…' : 'Ligar agora'}
             </Button>
@@ -587,7 +531,25 @@ export function CallDialpadDialog({
             >
               Ligar de novo
             </Button>
-          ) : null}
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                aria-pressed={muted}
+                onClick={() => {
+                  voice.current?.setMuted(!muted);
+                  setMuted(!muted);
+                }}
+              >
+                {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                {muted ? 'Ativar microfone' : 'Silenciar'}
+              </Button>
+              <Button variant="destructive" onClick={hangUp}>
+                <PhoneOff className="size-4" />
+                Desligar
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

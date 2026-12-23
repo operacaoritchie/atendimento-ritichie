@@ -43,6 +43,7 @@ const CASES: Case[] = [
   { label: 'bloquear contato POST', load: () => import('@/app/api/whatsapp/block-users/route'), method: 'POST', guard: 'send', body: { accountId: 'a', users: ['1'] } },
   { label: 'desbloquear contato DELETE', load: () => import('@/app/api/whatsapp/block-users/route'), method: 'DELETE', guard: 'send', body: { accountId: 'a', users: ['1'] } },
   { label: 'ligação POST', load: () => import('@/app/api/whatsapp/calls/route'), method: 'POST', guard: 'send', body: { accountId: 'a' } },
+  { label: 'desligar POST', load: () => import('@/app/api/whatsapp/calls/[callId]/end/route'), method: 'POST', guard: 'send', body: { accountId: 'a' } },
 ];
 
 function makeReq(c: Case): Request {
