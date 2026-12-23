@@ -37,8 +37,39 @@ const PREVIEW_PLACEHOLDERS: Record<string, string> = {
   contacts: 'Contato',
 };
 
+/**
+ * Avisos em inglês que chegam no lugar do texto (conteúdo que a API oficial não entrega
+ * e respostas ao pedido de ligação). Devolve null para texto comum.
+ */
+export function systemNotice(
+  text: string | null | undefined,
+  unsupportedType?: unknown,
+): { short: string; long: string } | null {
+  const raw = (text ?? '').trim();
+  if (/^\[unsupported message\]$/i.test(raw)) {
+    return unsupportedType === 'edit'
+      ? {
+          short: '✏️ Mensagem editada',
+          long: '✏️ O cliente editou uma mensagem. O WhatsApp não envia o texto novo. Se precisar, pergunte o que mudou.',
+        }
+      : {
+          short: '⚠️ Mensagem que não dá para exibir',
+          long: '⚠️ Esta mensagem não pode ser exibida aqui. Peça para enviar de novo em texto.',
+        };
+  }
+  const call = /^\[call permission (accepted|rejected|declined)(?:, *(permanent|temporary))?\]$/i.exec(raw);
+  if (!call) return null;
+  const notice =
+    call[1].toLowerCase() !== 'accepted'
+      ? '📞 Cliente não autorizou ligações'
+      : `📞 Cliente autorizou ligações${call[2]?.toLowerCase() === 'temporary' ? ' por um tempo' : ''}`;
+  return { short: notice, long: notice };
+}
+
 /** A Zernio manda "[image]" quando a mensagem não tem texto; mostramos em português. */
 export function localizePreview(text: string | null | undefined): string {
+  const notice = systemNotice(text);
+  if (notice) return notice.short;
   const raw = (text ?? '').trim();
   const match = /^\[([a-z_]+)\]$/i.exec(raw);
   if (!match) return text ?? '';
@@ -47,7 +78,7 @@ export function localizePreview(text: string | null | undefined): string {
 
 export function messagePreviewText(m: Pick<Message, 'message' | 'attachments'>): string {
   const text = (m.message ?? '').trim();
-  if (text) return text;
+  if (text) return systemNotice(text)?.short ?? text;
   const first = m.attachments?.[0];
   if (first) {
     if (first.type === 'audio') return '🎤 Mensagem de voz';

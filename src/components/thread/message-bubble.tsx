@@ -5,7 +5,7 @@ import { Copy, MapPin, Pencil, Reply, Trash2, User } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { QUICK_REACTIONS, supportsDelete, supportsEdit, supportsReactions, supportsReply } from '@/lib/capabilities';
-import { messagePreviewText } from '@/lib/format';
+import { messagePreviewText, systemNotice } from '@/lib/format';
 import {
   getContacts,
   getLocation,
@@ -163,6 +163,10 @@ export function MessageBubble({
 
   const quotedId = getQuotedMessageId(msg.metadata);
   const quoted = quotedId ? messageById.get(quotedId) : undefined;
+  // Aviso em inglês no lugar do texto: mostra em português.
+  const unsupported = msg.metadata?.unsupported as { type?: unknown } | undefined;
+  const notice = outgoing ? null : systemNotice(msg.message, unsupported?.type);
+  const shownText = notice?.long ?? msg.message;
   const badgeLabel = getQuickReplyBadge(msg.metadata);
   const waInteractive = getWaInteractive(msg.metadata);
   const location = getLocation(msg.metadata);
@@ -216,7 +220,7 @@ export function MessageBubble({
   useEffect(() => cancelPress, []);
 
   const copyText = () => {
-    if (msg.message) void navigator.clipboard?.writeText(msg.message);
+    if (shownText) void navigator.clipboard?.writeText(shownText);
   };
 
   const metaContent = (
@@ -318,7 +322,7 @@ export function MessageBubble({
             {msg.message && (
               <div className="relative">
                 <p className="whitespace-pre-wrap break-words text-[14.2px] leading-[19px]">
-                  {msg.message}
+                  {notice ? <em className="opacity-80">{shownText}</em> : shownText}
                   {inlineMeta && (
                     <span
                       aria-hidden

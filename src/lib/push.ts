@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { localizePreview } from './format';
 
 /** Regras puras das notificações push: assinatura do webhook da Zernio e texto da notificação. */
 
@@ -96,7 +97,7 @@ export function buildPushPayload(event: unknown): PushPayload | null {
 
   return {
     title: senderTitle(obj(message.sender)),
-    body: text.trim() ? truncate(text) : mediaBody(message),
+    body: text.trim() ? truncate(localizePreview(text)) : mediaBody(message),
     tag: conversationId ? `conv:${conversationId}` : 'zerncrm',
     url: conversationUrl(accountId, conversationId),
   };

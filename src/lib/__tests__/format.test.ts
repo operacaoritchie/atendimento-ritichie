@@ -7,6 +7,7 @@ import {
   formatRelativeTime,
   initials,
   messagePreviewText,
+  systemNotice,
 } from '../format';
 
 describe('formatRelativeTime', () => {
@@ -175,5 +176,37 @@ describe('localizePreview', () => {
     expect(localizePreview('Olá! [image] ficou boa')).toBe('Olá! [image] ficou boa');
     expect(localizePreview('[algo_novo]')).toBe('[algo_novo]');
     expect(localizePreview(undefined)).toBe('');
+  });
+});
+
+describe('avisos do WhatsApp em português', () => {
+  it('mensagem editada, com o tipo que a Zernio manda', () => {
+    const notice = systemNotice('[Unsupported message]', 'edit');
+    expect(notice?.short).toBe('✏️ Mensagem editada');
+    expect(notice?.long).toContain('O cliente editou uma mensagem');
+  });
+
+  it('outro conteúdo não suportado, ou sem o tipo (lista de conversas)', () => {
+    expect(systemNotice('[Unsupported message]')?.long).toContain('Peça para enviar de novo em texto');
+    expect(localizePreview('[Unsupported message]')).toBe('⚠️ Mensagem que não dá para exibir');
+  });
+
+  it('respostas ao pedido de ligação', () => {
+    expect(localizePreview('[Call permission accepted, permanent]')).toBe('📞 Cliente autorizou ligações');
+    expect(localizePreview('[Call permission accepted, temporary]')).toBe(
+      '📞 Cliente autorizou ligações por um tempo',
+    );
+    expect(localizePreview('[Call permission rejected]')).toBe('📞 Cliente não autorizou ligações');
+  });
+
+  it('não mexe em texto escrito pela pessoa', () => {
+    expect(systemNotice('veio [Unsupported message] aqui')).toBeNull();
+    expect(systemNotice('oi')).toBeNull();
+  });
+
+  it('a citação da mensagem também aparece em português', () => {
+    expect(messagePreviewText({ message: '[Call permission accepted, permanent]' })).toBe(
+      '📞 Cliente autorizou ligações',
+    );
   });
 });
