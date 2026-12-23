@@ -231,10 +231,14 @@ describe('rota nova não nasce sem proteção', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('só o webhook fica fora do middleware, e ele confere a assinatura', () => {
+  it('só os webhooks ficam fora do middleware: um confere a assinatura e o outro o token da ligação', () => {
     const webhook = files.find((f) => f.rel === 'webhooks/zernio/route.ts');
     expect(webhook?.text).toContain('verifyZernioSignature(');
+    const media = files.find((f) => f.rel === 'webhooks/call-media/route.ts');
+    // O token é conferido antes de abrir a conexão.
+    expect(media!.text.indexOf('if (!topic) return')).toBeGreaterThan(0);
+    expect(media!.text.indexOf('if (!topic) return')).toBeLessThan(media!.text.indexOf('return upgradeWebSocket('));
     const publicRoutes = files.filter((f) => f.rel.startsWith('webhooks/'));
-    expect(publicRoutes.map((f) => f.rel)).toEqual(['webhooks/zernio/route.ts']);
+    expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/zernio/route.ts']);
   });
 });
