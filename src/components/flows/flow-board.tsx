@@ -93,7 +93,7 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
       {outs.map((o) => (
         <Handle
           key={o.handle ?? 'main'}
-          id={o.handle}
+          id={o.handle ?? MAIN}
           type="source"
           position={Position.Right}
           className={DOT}
@@ -104,6 +104,10 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
     </div>
   );
 }
+
+/** A saída normal também precisa de nome: sem ele, o quadro pega a primeira bolinha do bloco. */
+const MAIN = 'main';
+const toHandle = (id?: string | null): string | null => (!id || id === MAIN ? null : id);
 
 type Point = [number, number];
 
@@ -150,7 +154,7 @@ function FlowLine({ id, source, target, sourceHandleId, selected }: EdgeProps) {
   const a = useInternalNode<BlockNode>(source);
   const b = useInternalNode<BlockNode>(target);
   if (!a || !b) return null;
-  const { line, arrow } = route(a.data.block, a.internals.positionAbsolute, b.data.block, b.internals.positionAbsolute, sourceHandleId);
+  const { line, arrow } = route(a.data.block, a.internals.positionAbsolute, b.data.block, b.internals.positionAbsolute, toHandle(sourceHandleId));
   const color = selected ? 'var(--flow-gold)' : 'var(--flow-line)';
   return (
     <>
@@ -224,7 +228,7 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
     [nodes, selectedId, sizes],
   );
   const rfEdges = useMemo<Edge[]>(
-    () => edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? null, type: 'line', selected: e.id === edgeId, ariaLabel: 'Ligação entre blocos' })),
+    () => edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? MAIN, type: 'line', selected: e.id === edgeId, ariaLabel: 'Ligação entre blocos' })),
     [edges, edgeId],
   );
 
@@ -267,14 +271,14 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
           onSelect(null);
         }}
         onNodeDragStart={onMoveStart}
-        onConnect={(c) => onConnect(c.source, c.target, c.sourceHandle)}
+        onConnect={(c) => onConnect(c.source, c.target, toHandle(c.sourceHandle))}
         onConnectEnd={(e, c) => {
           // Soltou em cima do bloco, longe da borda: vale como ligação do mesmo jeito.
           if (c.isValid || !c.fromHandle || c.fromHandle.type !== 'source' || !c.fromNode) return;
           const p = 'changedTouches' in e ? e.changedTouches[0] : e;
           const id = document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
           const node = nodes.find((n) => n.id === id);
-          if (node && node.id !== c.fromNode.id && node.type !== 'trigger') onConnect(c.fromNode.id, node.id, c.fromHandle.id ?? null);
+          if (node && node.id !== c.fromNode.id && node.type !== 'trigger') onConnect(c.fromNode.id, node.id, toHandle(c.fromHandle.id));
         }}
         isValidConnection={(c) => c.source !== c.target && nodes.find((n) => n.id === c.target)?.type !== 'trigger'}
         connectionRadius={60}
