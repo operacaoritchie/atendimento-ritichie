@@ -61,7 +61,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
     for (const e of edges) if (e.source === id) queue.push(e.target);
   }
   const fieldsSet = new Set(nodes.filter((n) => n.type === 'setField' && n.data.field).map((n) => n.data.field!));
-  const fromComment = triggers.length > 0 && triggers.every((t) => t.data.trigger === 'comment' || t.data.trigger === 'live');
+  const fromComment = triggers.length > 0 && triggers.every((t) => t.data.trigger === 'comment');
 
   for (const n of nodes) {
     const d = n.data;
@@ -74,10 +74,10 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         const kind = d.trigger ?? 'keyword';
         const words = (d.keywords ?? []).filter((k) => k.value.trim());
         if (kind === 'keyword' && !words.length) add('error', 'Escreva a palavra que começa o fluxo.', n);
-        if ((kind === 'comment' || kind === 'live') && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
+        if (kind === 'comment' && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
         if (!nextNode({ nodes, edges }, n.id)) add('error', 'O começo do fluxo não está ligado a nenhum bloco.', n);
         const platform = known.accounts.find((a) => a.id === d.accountId)?.platform;
-        if ((kind === 'comment' || kind === 'live') && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
+        if (kind === 'comment' && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
         if ((kind === 'any' || kind === 'first') && platform !== 'instagram')
           add('warning', 'Este começo também responde a quem chega por anúncio no WhatsApp. Se não for a ideia, escolha uma conta do Instagram ou uma palavra.', n);
         for (const other of known.liveFlows) {
@@ -134,9 +134,6 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       case 'lead':
         if (!d.stageId || !known.stageIds.has(d.stageId)) add('error', 'Escolha o funil e a etapa do lead.', n);
         if (d.phoneField && !fieldsSet.has(d.phoneField)) add('warning', 'O bloco de lead usa um telefone que este fluxo não guarda.', n);
-        break;
-      case 'http':
-        if (!d.url || !/^https:\/\//i.test(d.url)) add('error', 'O endereço do outro sistema precisa começar com https://.', n);
         break;
       case 'goTo':
         if (!d.flowId) add('error', 'Escolha para qual fluxo ir.', n);

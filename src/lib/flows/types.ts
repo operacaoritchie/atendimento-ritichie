@@ -13,13 +13,12 @@ export type NodeType =
   | 'setField'
   | 'tag'
   | 'lead'
-  | 'http'
   | 'goTo'
   | 'handoff'
   | 'optOut';
 
 export type MatchType = 'contains' | 'exact' | 'startsWith';
-export type TriggerKind = 'comment' | 'live' | 'keyword' | 'first' | 'any';
+export type TriggerKind = 'comment' | 'keyword' | 'first' | 'any';
 export type TimeUnit = 'seconds' | 'minutes' | 'hours' | 'days';
 export type FieldType = 'text' | 'phone' | 'email' | 'number' | 'cpf';
 export type ConditionOp = 'equals' | 'notEquals' | 'contains' | 'exists' | 'notExists' | 'gt' | 'lt';
@@ -55,7 +54,7 @@ export interface FlowNodeData {
   messages?: FlowMessage[];
   options?: FlowOption[];
   optionStyle?: 'buttons' | 'quick';
-  // commentReply, http body
+  // commentReply
   text?: string;
   // question (prazo para responder), delay
   amount?: number;
@@ -69,7 +68,6 @@ export interface FlowNodeData {
   field?: string;
   fieldLabel?: string;
   fieldType?: FieldType;
-  value?: string;
   // tag
   tagId?: string;
   remove?: boolean;
@@ -80,10 +78,6 @@ export interface FlowNodeData {
   nameField?: string;
   phoneField?: string;
   moveExisting?: boolean;
-  // http
-  method?: 'GET' | 'POST';
-  url?: string;
-  saveAs?: string;
   // goTo
   flowId?: string;
 }
@@ -129,7 +123,7 @@ export interface FlowPerson {
 /** Mensagem ou comentário que chegou. */
 export interface FlowInbound {
   eventId: string | null;
-  kind: 'message' | 'comment' | 'live';
+  kind: 'message' | 'comment';
   accountId: string;
   conversationId: string;
   platform: FlowPlatform;
@@ -178,7 +172,6 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   setField: 'Guardar resposta',
   tag: 'Etiqueta',
   lead: 'Lead no Zerncrm',
-  http: 'Chamar outro sistema',
   goTo: 'Ir para outro fluxo',
   handoff: 'Chamar atendente',
   optOut: 'Parar de receber',

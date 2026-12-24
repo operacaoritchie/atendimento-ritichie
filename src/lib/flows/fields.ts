@@ -4,7 +4,7 @@ import type { FieldType } from './types';
 export const plain = (s: string): string =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** Nome escolhido na tela vira o código do campo: "Telefone (vaga)" → telefone_vaga. */
+/** Nome escolhido na tela vira o código do campo: "Telefone (casa)" → telefone_casa. */
 export const fieldSlug = (label: string): string =>
   plain(label).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
 
@@ -38,9 +38,4 @@ export function parseField(type: FieldType | undefined, raw: string): string | n
     default:
       return v.slice(0, 2000);
   }
-}
-
-/** Troca {{campo}} pelo valor. O que não existe some, para ninguém receber "{{nome}}" escrito. */
-export function fill(text: string, vars: Record<string, string>): string {
-  return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_t, key: string) => vars[key] ?? '');
 }

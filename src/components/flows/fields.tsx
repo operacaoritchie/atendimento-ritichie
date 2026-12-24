@@ -26,7 +26,6 @@ export function Field({ label, hint, children, className }: { label: string; hin
 
 export const TRIGGERS: { value: TriggerKind; label: string; platform?: 'instagram' }[] = [
   { value: 'comment', label: 'Comentou a palavra', platform: 'instagram' },
-  { value: 'live', label: 'Comentou na live', platform: 'instagram' },
   { value: 'keyword', label: 'Escreveu a palavra no Direct ou WhatsApp' },
   { value: 'first', label: 'Mandou a primeira mensagem' },
   { value: 'any', label: 'Mandou qualquer mensagem' },

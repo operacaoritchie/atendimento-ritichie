@@ -1,4 +1,4 @@
-import { fill, parseField, plain } from './fields';
+import { parseField, plain } from './fields';
 import { nextNode, optionPayload } from './match';
 import {
   durationMs,
@@ -34,7 +34,6 @@ export interface FlowDeps {
   privateReply(comment: { postId: string; commentId: string }, message: OutMessage): Promise<void>;
   commentReply(comment: { postId: string; commentId: string }, text: string): Promise<void>;
   makeLead(data: { name: string; phone: string; node: FlowNodeData }): Promise<string>;
-  http(req: { method: string; url: string; body?: string }): Promise<string>;
   /** Cada acontecimento na hora em que ocorre (o teste mostra na conversa). */
   onEvent?(event: FlowEvent): void;
 }
@@ -62,14 +61,13 @@ const WINDOW_MS = 24 * 3_600_000;
 /** Espera curta roda na hora; a longa vai para o relógio, que confere de minuto em minuto. */
 const INLINE_MS = 20_000;
 
-/** Tudo que um texto pode usar entre {{ }}. */
+/** O que uma Condição pode conferir sobre a pessoa. */
 export function varsOf(person: FlowPerson, fields: Record<string, string>, vars: Record<string, string>): Record<string, string> {
   const name = (person.name ?? '').trim();
   return {
     ...fields,
     ...vars,
     nome: fields.nome ?? name,
-    primeiro_nome: (fields.nome ?? name).split(/\s+/)[0] ?? '',
     usuario: person.username ?? '',
     mensagem: vars.mensagem ?? '',
   };
@@ -170,11 +168,11 @@ export async function runFlow(input: {
         const options = (d.options ?? []).filter((o) => o.title.trim());
         const messages = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
         for (const [i, m] of messages.entries()) {
-          const msg: OutMessage = { ...m, text: fill(m.text ?? '', all()) };
+          const msg: OutMessage = { ...m, text: m.text ?? '' };
           if (i === messages.length - 1 && options.length) {
             const quick = d.optionStyle === 'quick' && options.every((o) => !o.url);
             if (quick) msg.quickReplies = options.map((o) => ({ title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
-            else msg.buttons = options.map((o) => (o.url ? { title: o.title, url: fill(o.url, all()) } : { title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
+            else msg.buttons = options.map((o) => (o.url ? { title: o.title, url: o.url } : { title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
           }
           await deliver(n, msg);
           if (i < messages.length - 1) await deps.sleep(700);
@@ -188,7 +186,7 @@ export async function runFlow(input: {
       }
       case 'commentReply': {
         const c = comment();
-        const text = fill(d.text ?? '', all()).trim();
+        const text = (d.text ?? '').trim();
         if (c && text) {
           try {
             await deps.commentReply(c, text);
@@ -221,7 +219,7 @@ export async function runFlow(input: {
         break;
       }
       case 'setField': {
-        const value = parseField(d.fieldType, fill(d.value?.trim() || '{{mensagem}}', all()));
+        const value = parseField(d.fieldType, out.vars.mensagem ?? '');
         if (value === null) {
           log('invalid', n.id);
           handle = INVALID;
@@ -242,14 +240,6 @@ export async function runFlow(input: {
             node: d,
           });
           log('lead', n.id, result);
-        } catch (err) {
-          log('failed', n.id, err instanceof Error ? err.message : String(err));
-        }
-        break;
-      case 'http':
-        try {
-          const body = await deps.http({ method: d.method ?? 'POST', url: fill(d.url ?? '', all()), body: d.text ? fill(d.text, all()) : undefined });
-          if (d.saveAs) out.vars[d.saveAs] = body.slice(0, 2000);
         } catch (err) {
           log('failed', n.id, err instanceof Error ? err.message : String(err));
         }

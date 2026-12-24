@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import { areaClass, Field, fieldClass, OwnerField, StageFields, TagField, TRIGGERS } from '@/components/flows/fields';
 import { Button } from '@/components/ui/button';
@@ -31,33 +31,11 @@ interface PanelProps {
   onClose: () => void;
 }
 
-/** Texto com os campos da pessoa a um toque. */
-function TextField({ label, value, onChange, fields, rows = 4 }: { label: string; value: string; onChange: (v: string) => void; fields: { key: string; label: string }[]; rows?: number }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const insert = (key: string) => {
-    const el = ref.current;
-    const at = el?.selectionStart ?? value.length;
-    const token = `{{${key}}}`;
-    onChange(value.slice(0, at) + token + value.slice(el?.selectionEnd ?? at));
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
-    });
-  };
+function TextField({ label, value, onChange, rows = 4 }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) {
   return (
-    <div className="space-y-1.5">
-      <Field label={label}>
-        <textarea ref={ref} className={areaClass} rows={rows} maxLength={1000} value={value} onChange={(e) => onChange(e.target.value)} />
-      </Field>
-      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        <span>Incluir:</span>
-        {[{ key: 'primeiro_nome', label: 'Primeiro nome' }, ...fields].map((f) => (
-          <button key={f.key} type="button" onClick={() => insert(f.key)} className="min-h-8 rounded-full border border-[var(--chat-border)] px-2.5 text-foreground hover:bg-muted">
-            {f.label}
-          </button>
-        ))}
-      </div>
-    </div>
+    <Field label={label}>
+      <textarea className={areaClass} rows={rows} maxLength={1000} value={value} onChange={(e) => onChange(e.target.value)} />
+    </Field>
   );
 }
 
@@ -159,7 +137,7 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
   );
 }
 
-function MessageForm({ n, set, fields }: { n: FlowNode; set: (p: FlowNodeData) => void; fields: { key: string; label: string }[] }) {
+function MessageForm({ n, set }: { n: FlowNode; set: (p: FlowNodeData) => void }) {
   const d = n.data;
   const messages = d.messages?.length ? d.messages : [{ text: '' }];
   const options = d.options ?? [];
@@ -168,7 +146,7 @@ function MessageForm({ n, set, fields }: { n: FlowNode; set: (p: FlowNodeData) =
     <>
       {messages.map((m, i) => (
         <Row key={i} label="Tirar esta mensagem" onRemove={messages.length > 1 ? () => set({ messages: drop(messages, i) }) : undefined}>
-          <TextField label={messages.length > 1 ? `Texto ${i + 1}` : n.type === 'question' ? 'Texto da pergunta' : 'Texto enviado'} value={m.text ?? ''} onChange={(text) => set({ messages: put(messages, i, { text }) })} fields={fields} />
+          <TextField label={messages.length > 1 ? `Texto ${i + 1}` : n.type === 'question' ? 'Texto da pergunta' : 'Texto enviado'} value={m.text ?? ''} onChange={(text) => set({ messages: put(messages, i, { text }) })} />
           {m.mediaUrl === undefined ? (
             <Button type="button" variant="ghost" size="sm" className="-ml-2 h-9 text-muted-foreground" onClick={() => set({ messages: put(messages, i, { mediaUrl: '', mediaType: 'image' }) })}>
               <Plus /> Imagem, vídeo ou áudio
@@ -318,10 +296,9 @@ function ConditionForm({ d, set, ctx, fields }: { d: FlowNodeData; set: (p: Flow
 }
 
 function FieldForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void }) {
-  const custom = !!d.value;
   return (
     <>
-      <Field label="Campo" hint={d.field ? <>Nos textos, use <code>{`{{${d.field}}}`}</code>.</> : 'Exemplo: Telefone, Formação, Cidade.'}>
+      <Field label="Campo" hint="Exemplo: Telefone, Cidade.">
         <Input className={inputClass} maxLength={40} autoComplete="off" value={d.fieldLabel ?? d.field ?? ''} onChange={(e) => set({ fieldLabel: e.target.value, field: fieldSlug(e.target.value) || undefined })} />
       </Field>
       <Field label="Formato">
@@ -334,15 +311,6 @@ function FieldForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void
         </select>
       </Field>
       {d.fieldType && d.fieldType !== 'text' && <Note>Resposta fora do formato sai por “Não é válido”. Ligue essa saída a uma pergunta para pedir de novo.</Note>}
-      <label className={check}>
-        <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={custom} onChange={(e) => set({ value: e.target.checked ? '{{mensagem}}' : undefined })} />
-        Guardar outro valor, não a resposta
-      </label>
-      {custom && (
-        <Field label="Valor">
-          <Input className={inputClass} value={d.value} onChange={(e) => set({ value: e.target.value })} />
-        </Field>
-      )}
     </>
   );
 }
@@ -411,8 +379,8 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
       </Field>
 
       {n.type === 'trigger' && <TriggerForm d={d} set={set} ctx={ctx} />}
-      {(n.type === 'message' || n.type === 'question') && <MessageForm n={n} set={set} fields={fields} />}
-      {n.type === 'commentReply' && <TextField label="Resposta pública" value={d.text ?? ''} onChange={(text) => set({ text })} fields={fields} />}
+      {(n.type === 'message' || n.type === 'question') && <MessageForm n={n} set={set} />}
+      {n.type === 'commentReply' && <TextField label="Resposta pública" value={d.text ?? ''} onChange={(text) => set({ text })} />}
       {n.type === 'delay' && <Duration label="Tempo" data={d} onChange={set} />}
       {n.type === 'condition' && <ConditionForm d={d} set={set} ctx={ctx} fields={fields} />}
       {n.type === 'split' && (
@@ -446,23 +414,6 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
         </>
       )}
       {n.type === 'lead' && <LeadForm d={d} set={set} ctx={ctx} fields={fields} />}
-      {n.type === 'http' && (
-        <>
-          <Field label="Método">
-            <select className={fieldClass} value={d.method ?? 'POST'} onChange={(e) => set({ method: e.target.value as 'POST' })}>
-              <option value="POST">Enviar dados (POST)</option>
-              <option value="GET">Buscar dados (GET)</option>
-            </select>
-          </Field>
-          <Field label="Endereço">
-            <Input className={inputClass} type="url" placeholder="https://" value={d.url ?? ''} onChange={(e) => set({ url: e.target.value })} />
-          </Field>
-          {(d.method ?? 'POST') === 'POST' && <TextField label="Dados enviados (JSON)" value={d.text ?? ''} onChange={(text) => set({ text })} fields={fields} />}
-          <Field label="Guardar a resposta como" hint="Opcional. Depois use nos textos com esse nome.">
-            <Input className={inputClass} maxLength={40} value={d.saveAs ?? ''} onChange={(e) => set({ saveAs: fieldSlug(e.target.value) || undefined })} />
-          </Field>
-        </>
-      )}
       {n.type === 'goTo' && (
         <Field label="Fluxo">
           <select className={fieldClass} value={d.flowId ?? ''} onChange={(e) => set({ flowId: e.target.value || undefined })}>

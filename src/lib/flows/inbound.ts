@@ -22,10 +22,11 @@ export function inboundFromWebhook(event: unknown): FlowInbound | null {
     const id = str(author.id);
     const username = str(author.username).replace(/^@/, '');
     if ((str(c.platform) || str(account.platform)) !== 'instagram' || !id || !str(c.id)) return null;
-    if (own && username.toLowerCase() === own) return null;
+    // Comentário de transmissão ao vivo não começa fluxo.
+    if (c.isLive === true || (own && username.toLowerCase() === own)) return null;
     return {
       eventId: `comment:${str(c.id)}`,
-      kind: c.isLive === true ? 'live' : 'comment',
+      kind: 'comment',
       accountId,
       conversationId: id,
       platform: 'instagram',

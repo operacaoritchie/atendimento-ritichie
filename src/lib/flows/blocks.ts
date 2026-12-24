@@ -14,14 +14,13 @@ export const BLOCK_COLOR: Record<NodeType, string> = {
   goTo: '#6b4f9e',
   setField: '#6b6455',
   tag: '#6b6455',
-  http: '#6b6455',
   handoff: '#97321a',
   optOut: '#97321a',
   lead: '#b8893a',
 };
 
 export const BLOCK_HELP: Record<NodeType, string> = {
-  trigger: 'O que faz o fluxo começar: uma palavra em comentário, na live ou na mensagem.',
+  trigger: 'O que faz o fluxo começar: uma palavra em comentário ou na mensagem.',
   message: 'Envia texto, mídia e botões pelo canal em que a pessoa está.',
   question: 'Envia a pergunta e espera a pessoa responder.',
   commentReply: 'Responde em público, embaixo do comentário da pessoa.',
@@ -31,7 +30,6 @@ export const BLOCK_HELP: Record<NodeType, string> = {
   goTo: 'Continua em outro fluxo que esteja no ar.',
   setField: 'Guarda a última resposta da pessoa. Se for telefone ou e-mail, confere o formato.',
   tag: 'Coloca ou tira uma etiqueta.',
-  http: 'Manda os dados para outro sistema e pode guardar a resposta.',
   handoff: 'Para o robô nesta conversa por 24 horas e deixa com a equipe.',
   optOut: 'A pessoa deixa de receber mensagens automáticas.',
   lead: 'Cria o card no funil escolhido ou atualiza o card que já existe.',
@@ -39,7 +37,7 @@ export const BLOCK_HELP: Record<NodeType, string> = {
 
 /** Blocos do dia a dia primeiro; o resto fica em "Mais blocos". */
 export const PALETTE: NodeType[] = ['message', 'question', 'setField', 'condition', 'delay', 'tag', 'handoff', 'lead'];
-export const MORE_BLOCKS: NodeType[] = ['commentReply', 'split', 'goTo', 'http', 'optOut'];
+export const MORE_BLOCKS: NodeType[] = ['commentReply', 'split', 'goTo', 'optOut'];
 
 const DEFAULTS: Partial<Record<NodeType, FlowNodeData>> = {
   trigger: { trigger: 'keyword', keywords: [] },
@@ -50,7 +48,6 @@ const DEFAULTS: Partial<Record<NodeType, FlowNodeData>> = {
   split: { paths: [{ id: 'a', name: 'A', weight: 50 }, { id: 'b', name: 'B', weight: 50 }] },
   setField: { fieldType: 'text' },
   lead: { tagIds: [] },
-  http: { method: 'POST' },
 };
 
 /** O que a lista de blocos põe no arraste para o quadro reconhecer. */
@@ -151,8 +148,6 @@ export function blockTitle(n: FlowNode): string {
   switch (n.data.trigger ?? 'keyword') {
     case 'comment':
       return w ? `Comentou ${w}` : 'Comentou qualquer coisa';
-    case 'live':
-      return w ? `Escreveu ${w} na live` : 'Comentou na live';
     case 'first':
       return 'Primeira mensagem';
     case 'any':
@@ -186,8 +181,6 @@ export function blockSummary(n: FlowNode, names: Names): string {
       return `${d.remove ? 'Tira' : 'Coloca'}: ${names.tag(d.tagId) ?? 'escolha a etiqueta'}`;
     case 'lead':
       return names.stage(d.stageId) ?? 'Escolha o funil';
-    case 'http':
-      return d.url?.trim() || 'Escreva o endereço';
     case 'goTo':
       return names.flow(d.flowId) ?? 'Escolha o fluxo';
     case 'handoff':

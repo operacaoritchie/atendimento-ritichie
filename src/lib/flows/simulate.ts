@@ -51,10 +51,6 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
       note(`Criaria o card em ${names.stage(node.stageId) ?? 'etapa não escolhida'} (${who})`);
       return 'created';
     },
-    http: async (r) => {
-      note(`Chamaria ${r.url || 'outro sistema'}. No teste nada é chamado.`);
-      return '';
-    },
     onEvent(e) {
       if (e.kind === 'blocked_window') note('Esta mensagem não sairia: quem só comentou recebe uma mensagem até responder.');
       if (e.kind === 'invalid') note('A resposta não está no formato pedido.');

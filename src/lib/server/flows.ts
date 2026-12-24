@@ -3,7 +3,6 @@ import { plain } from '@/lib/flows/fields';
 import { findEntry, nextNode } from '@/lib/flows/match';
 import { resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import type { FlowEvent, FlowGraph, FlowInbound, FlowNode, FlowPerson } from '@/lib/flows/types';
-import { requestPublicUrl } from '@/lib/server/public-url';
 import { zernioFetch } from '@/lib/server/zernio';
 
 /**
@@ -79,7 +78,6 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
       return zernioPost(`${comments(c)}/${encodeURIComponent(c.commentId)}/private-reply`, { accountId, message, buttons, quickReplies });
     },
     commentReply: (c, text) => zernioPost(comments(c), { accountId: person.accountId, message: text, commentId: c.commentId }),
-    http: (r) => requestPublicUrl(r),
     async makeLead({ name, phone, node }) {
       const { data, error } = await db.rpc('flow_make_lead', {
         p_token: token,

@@ -22,7 +22,7 @@ export interface TemplateInput {
   lead: { stageId: string; ownerId: string } | null;
 }
 
-/** "CURSO, QUERO" vira duas palavras-chave. */
+/** "SIM, QUERO" vira duas palavras-chave. */
 export const parseWords = (text: string, match: 'contains' | 'exact' | 'startsWith' = 'contains') =>
   [...new Set(text.split(',').map((w) => w.trim()).filter(Boolean))].map((value) => ({ value, match }));
 
@@ -59,9 +59,9 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
     add('message', {
       label: 'Convite no Direct',
       messages: [{
-        text: v.trigger === 'comment' || v.trigger === 'live'
-          ? 'Oi, {{primeiro_nome}}! Vi o seu comentário. Quer receber as informações por aqui?'
-          : 'Oi, {{primeiro_nome}}! Que bom ter você por aqui. Quer receber as informações?',
+        text: v.trigger === 'comment'
+          ? 'Oi! Vi o seu comentário. Quer receber as informações por aqui?'
+          : 'Oi! Que bom ter você por aqui. Quer receber as informações?',
       }],
       options: [{ id: 'quero', title: 'Quero sim' }],
     }, 'opt:quero');
@@ -81,11 +81,11 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
     add('question', { label: 'Pergunta o nome', messages: [{ text: 'Como você se chama?' }] });
     add('setField', { label: 'Nome', field: 'nome', fieldLabel: 'Nome', fieldType: 'text' });
     ending({ nameField: 'nome' });
-    add('message', { label: 'Confirmação', messages: [{ text: 'Obrigado, {{primeiro_nome}}! A equipe já vai falar com você.' }] });
+    add('message', { label: 'Confirmação', messages: [{ text: 'Obrigado! A equipe já vai falar com você.' }] });
   } else if (v.template === 'link') {
     add('message', {
       label: 'Envia o link',
-      messages: [{ text: 'Oi, {{primeiro_nome}}! Aqui está o link que você pediu:' }],
+      messages: [{ text: 'Oi! Aqui está o link que você pediu:' }],
       options: [{ id: 'link', title: 'Abrir', url: v.link?.trim() ?? '' }],
     });
     ending({});

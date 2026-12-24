@@ -66,7 +66,7 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-7">
             <label className="block">
               <span className={cn(step, 'block')}>1 · Nome do fluxo</span>
-              <Input className="h-11" maxLength={120} autoComplete="off" placeholder="Exemplo: CURSO · captura de vaga" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input className="h-11" maxLength={120} autoComplete="off" placeholder="Exemplo: Boas-vindas do Instagram" value={name} onChange={(e) => setName(e.target.value)} />
             </label>
 
             <fieldset>
@@ -119,7 +119,7 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
                 </Field>
                 {needsWord && (
                   <Field label="Palavra">
-                    <Input className="h-11 text-foreground" autoComplete="off" placeholder="CURSO" value={word} onChange={(e) => setWord(e.target.value)} />
+                    <Input className="h-11 text-foreground" autoComplete="off" placeholder="Escreva a palavra" value={word} onChange={(e) => setWord(e.target.value)} />
                   </Field>
                 )}
               </div>

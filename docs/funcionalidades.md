@@ -99,8 +99,8 @@ Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "No
 
 - **Fluxos:** respostas automáticas montadas com blocos, no Instagram e no WhatsApp. **Criar fluxo** pergunta o nome, o modelo de partida (captura de telefone, enviar link, em branco), quando começa e o que acontece no funil.
 - **Editor:** os blocos são arrastados para o quadro (no celular, tocados em **+ Bloco**) e ligados pela bolinha dourada. O desenho se salva sozinho; se o fluxo mudar em outra janela, o editor avisa em vez de gravar por cima.
-- **Blocos:** Mensagem, Pergunta, Guardar resposta, Condição, Esperar, Etiqueta, Chamar atendente, Lead no Zerncrm, Responder comentário, Teste A/B, Ir para outro fluxo, Chamar outro sistema e Parar de receber.
-- **Começos:** palavra em comentário, palavra na live, palavra na mensagem, primeira mensagem ou qualquer mensagem.
+- **Blocos:** Mensagem, Pergunta, Guardar resposta, Condição, Esperar, Etiqueta, Chamar atendente, Lead no Zerncrm, Responder comentário, Teste A/B, Ir para outro fluxo e Parar de receber.
+- **Começos:** palavra em comentário, palavra na mensagem, primeira mensagem ou qualquer mensagem.
 - **Testar** conversa com o desenho da tela, sem enviar nem gravar nada.
 - **Publicar** confere o fluxo antes: erro impede, aviso só alerta. Quem está no meio termina na versão em que começou.
 - **Atendente e robô:** quando alguém da equipe responde pelo CRM, os fluxos param naquela conversa por 24 horas. O botão **Devolver ao robô**, na conversa, desfaz.

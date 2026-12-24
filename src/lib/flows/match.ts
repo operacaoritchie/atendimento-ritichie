@@ -26,13 +26,13 @@ export function keywordHit(data: FlowNodeData, text: string): boolean {
     if (!word) return false;
     if (k.match === 'exact') return said === word;
     if (k.match === 'startsWith') return said.startsWith(word);
-    // "live" não pode casar com "liveira": palavra inteira quando ela é feita só de letras e números.
+    // "sim" não pode casar com "simples": palavra inteira quando ela é feita só de letras e números.
     return /^[a-z0-9 ]+$/.test(word) ? ` ${said.replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${word} `) : said.includes(word);
   });
 }
 
 const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
-  e.kind === 'comment' ? ['comment'] : e.kind === 'live' ? ['live'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
+  e.kind === 'comment' ? ['comment'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
 
 export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean): FlowEntry | null {
   const tapped = event.kind === 'message' ? readPayload(event.payload) : null;

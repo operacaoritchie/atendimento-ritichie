@@ -18,7 +18,7 @@ describe('modelos do "Criar fluxo"', () => {
   it('saem prontos para publicar, sem erro nem aviso', () => {
     for (const v of [
       input(),
-      input({ trigger: 'live' }),
+      input({ trigger: 'keyword' }),
       input({ platform: 'whatsapp', accountId: 'WA', trigger: 'keyword' }),
       input({ template: 'link', link: 'https://exemplo.com/grupo' }),
       input({ tagId: undefined, lead: null }),
@@ -26,6 +26,10 @@ describe('modelos do "Criar fluxo"', () => {
       const f = graph(v);
       expect(validateFlow(f.nodes, f.edges, known, ID), JSON.stringify(v)).toEqual([]);
     }
+  });
+  it('nenhum texto pronto traz campo entre chaves', () => {
+    for (const template of ['capture', 'link', 'blank'] as const)
+      for (const platform of ['instagram', 'whatsapp'] as const) expect(JSON.stringify(buildTemplate(input({ template, platform })))).not.toContain('{{');
   });
   it('blocos não nascem um em cima do outro', () => {
     const { nodes } = graph(input());
@@ -45,7 +49,7 @@ describe('testar sem enviar', () => {
     const f = graph(input());
     let s = await simSay(f, startSim('instagram', 'IG'), { text: 'quero o curso', kind: 'comment' }, names);
     const invite = s.lines.at(-1);
-    expect(invite).toMatchObject({ from: 'robot', message: { text: 'Oi, Pessoa! Vi o seu comentário. Quer receber as informações por aqui?' } });
+    expect(invite).toMatchObject({ from: 'robot', message: { text: 'Oi! Vi o seu comentário. Quer receber as informações por aqui?' } });
     const button = invite!.from === 'robot' ? invite!.message.buttons![0] : null;
     s = await simSay(f, s, { text: button!.title, payload: button!.payload }, names);
     expect(s.wait?.waiting).toBe('reply');
@@ -114,6 +118,9 @@ describe('aviso da Zernio no formato do motor', () => {
     });
     expect(wa).toMatchObject({ conversationId: 'conv', phone: '+5511900000000', payload: null });
     expect(Number.isNaN(Date.parse(wa!.at))).toBe(false);
+  });
+  it('comentário em transmissão ao vivo não começa fluxo', () => {
+    expect(inboundFromWebhook({ event: 'comment.received', account, comment: { id: 'c', isLive: true, platform: 'instagram', text: 'oi', author: { id: 'u1', username: 'pessoa' } } })).toBeNull();
   });
   it('ignora o que a própria conta escreveu', () => {
     const own = { id: 'dono', username: 'Clinica.Teste' };
