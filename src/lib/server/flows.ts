@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { plain } from '@/lib/flows/fields';
-import { findEntry, nextNode, startsByWord } from '@/lib/flows/match';
+import { entryStart, findEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import type { FlowEvent, FlowGraph, FlowInbound, FlowNode, FlowPerson } from '@/lib/flows/types';
@@ -47,7 +47,7 @@ export function sendBody(person: Pick<FlowPerson, 'platform' | 'accountId'>, m: 
   const { text = '', buttons, quickReplies } = forChannel(person.platform, m);
   return {
     accountId: person.accountId,
-    message: text,
+    ...(text ? { message: text } : {}),
     ...(m.mediaUrl ? { attachmentUrl: m.mediaUrl, attachmentType: m.mediaType ?? 'image' } : {}),
     ...(buttons?.length ? { buttons: buttons.map((b) => ({ ...b, type: b.url ? 'url' : 'postback' })) } : {}),
     ...(quickReplies?.length ? { quickReplies } : {}),
@@ -192,7 +192,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
       if (!entry || !startsByWord(entry)) return (did = 'still_waiting');
     }
     if (!entry) return did;
-    const start = nextNode(entry.flow, entry.nodeId, entry.handle);
+    const start = entryStart(entry);
     // Botão de um fluxo em que a pessoa já está leva as respostas junto.
     const same = tapped && session?.flow.id === entry.flow.id;
     if (tapped && !start) return did;
@@ -211,15 +211,15 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
 export async function runDue(db: SupabaseClient, token: string, limit = 20): Promise<number> {
   const { data, error } = await db.rpc('flow_due', { p_token: token, p_limit: limit });
   if (error) throw new Error(`flow_due: ${error.message}`);
-  const list = (data ?? []) as { person: FlowPerson; session: SessionRow }[];
+  const list = (data ?? []) as { person: FlowPerson; session: SessionRow; flows?: FlowGraph[] }[];
   await Promise.all(
-    list.map(async ({ person, session }) => {
+    list.map(async ({ person, session, flows }) => {
       let result: Record<string, unknown> = { session: { id: session.id, status: 'done' } };
       try {
         if (person.paused || person.optedOut) return;
         const back = resumeFrom(session.flow, session, null);
         if (!back) return;
-        const o = await runAll(db, token, { flow: session.flow, person, vars: session.vars, start: back.start, started: false }, [session.flow]);
+        const o = await runAll(db, token, { flow: session.flow, person, vars: session.vars, start: back.start, started: false }, flows ?? []);
         if (back.timedOut) o.events.unshift({ flowId: session.flow.id, nodeId: session.nodeId, kind: 'timeout' });
         result = outcomeRow(o, session.id);
       } catch (err) {

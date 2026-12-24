@@ -28,12 +28,9 @@ export const parseWords = (text: string, match: 'contains' | 'exact' | 'startsWi
 
 const COL = 262;
 const ROW = 190;
-/** Em zigue-zague, três por linha, para caber na tela sem precisar andar. */
-const spot = (i: number) => {
-  const row = Math.floor(i / 3);
-  const col = row % 2 ? 2 - (i % 3) : i % 3;
-  return { x: col * COL, y: row * ROW };
-};
+const PER_ROW = 4;
+/** Como um texto: da esquerda para a direita, quatro por linha. Assim toda ligação sai da direita e chega na esquerda. */
+const spot = (i: number) => ({ x: (i % PER_ROW) * COL, y: Math.floor(i / PER_ROW) * ROW });
 
 export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: FlowEdge[] } {
   const nodes: FlowNode[] = [];
@@ -71,7 +68,7 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
     const save = add('setField', { label: 'Telefone', field: 'telefone', fieldLabel: 'Telefone', fieldType: 'phone' });
     ending({ phoneField: 'telefone' });
     add('message', { label: 'Confirmação', messages: [{ text: 'Pronto! Recebemos o seu contato e a equipe vai chamar você.' }] });
-    const again = newBlock('question', { x: 2 * COL, y: 2 * ROW }, {
+    const again = newBlock('question', { x: save.position.x, y: save.position.y + ROW }, {
       label: 'Número não conferiu',
       messages: [{ text: 'Esse número não parece completo. Pode mandar de novo, com o DDD?' }],
     });

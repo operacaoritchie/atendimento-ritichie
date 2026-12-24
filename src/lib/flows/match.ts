@@ -73,3 +73,6 @@ export function nextNode(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: strin
   });
   return (edge && flow.nodes.find((n) => n.id === edge.target)) ?? null;
 }
+
+/** Por onde segue quem tocou em um botão: a saída dele ou, se ela não leva a lugar nenhum, “Outra resposta”. */
+export const entryStart = (e: FlowEntry): FlowNode | null => nextNode(e.flow, e.nodeId, e.handle) ?? (e.handle ? nextNode(e.flow, e.nodeId) : null);

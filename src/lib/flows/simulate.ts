@@ -1,6 +1,6 @@
 import { durationLabel } from './blocks';
 import { fieldSlug, plain } from './fields';
-import { findEntry, nextNode, startsByWord } from './match';
+import { entryStart, findEntry, startsByWord } from './match';
 import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from './message';
 import { resumeFrom, runFlow, type FlowDeps, type FlowWait, type OutMessage } from './run';
 import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
@@ -110,7 +110,7 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
   }
   if (!entry) return note('Isso não começa este fluxo.');
   const tapped = entry.handle !== undefined;
-  const start = nextNode(flow, entry.nodeId, entry.handle);
+  const start = entryStart(entry);
   if (tapped && !start) return note('Este botão não leva a nenhum bloco.');
   return walk(flow, { ...next, visited: [...next.visited, entry.nodeId] }, start, tapped ? { ...sim.vars, ...base } : base, names);
 }

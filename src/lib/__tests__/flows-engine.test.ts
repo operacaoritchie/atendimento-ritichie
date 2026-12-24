@@ -204,6 +204,50 @@ describe('outros blocos', () => {
   });
 });
 
+describe('botão com só a saída “Outra resposta” ligada', () => {
+  const f = flow([n('t', 'trigger'), n('m', 'message', { ...msg('Escolha'), options: [{ id: 'a', title: 'Quero' }] }), n('x', 'message', msg('Depois'))], ['t>m', 'm>x']);
+  it('espera a pessoa em vez de mandar a próxima mensagem na hora', async () => {
+    const d = deps();
+    const r = await runFlow({ flow: f, person: person(), vars: {}, start: f.nodes[1], deps: d });
+    expect(d.send).toHaveBeenCalledTimes(1);
+    expect(r.wait).toEqual({ nodeId: 'm', waiting: 'reply', wakeAt: null });
+    expect(resumeFrom(f, { nodeId: 'm', waiting: 'reply' }, { text: 'Quero' })?.start?.id).toBe('x');
+  });
+  it('sem nenhuma ligação, ou só com botão de link, não fica esperando', async () => {
+    const last = await runFlow({ flow: { ...f, edges: [e('t>m')] }, person: person(), vars: {}, start: f.nodes[1], deps: deps() });
+    expect(last.wait).toBeNull();
+    const link = flow([n('t', 'trigger'), n('m', 'message', { ...msg('Veja'), options: [{ id: 'a', title: 'Site', url: 'https://x.com' }] }), n('x', 'message', msg('Depois'))], ['t>m', 'm>x']);
+    const d = deps();
+    await runFlow({ flow: link, person: person(), vars: {}, start: link.nodes[1], deps: d });
+    expect(d.send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('mídia', () => {
+  const photo = { mediaUrl: 'https://x.com/a.jpg', mediaType: 'image' as const };
+  const f = (data: FlowNodeData) => flow([n('t', 'trigger'), n('m', 'message', data)], ['t>m']);
+  const go = async (data: FlowNodeData, p = person(), vars = {}) => {
+    const d = deps();
+    const r = await runFlow({ flow: f(data), person: p, vars, start: f(data).nodes[1], deps: d });
+    return { d, r };
+  };
+  it('no Instagram a mídia sai antes, e o texto com os botões logo depois', async () => {
+    const { d } = await go({ messages: [{ text: 'Olha', ...photo }], options: [{ id: 'a', title: 'Site', url: 'https://x.com' }] });
+    expect(d.send.mock.calls.map((c) => c[0])).toEqual([photo, { text: 'Olha', buttons: [{ title: 'Site', url: 'https://x.com' }] }]);
+  });
+  it('no WhatsApp a legenda vai junto; com botão, separa', async () => {
+    const wa = person({ platform: 'whatsapp' });
+    expect((await go({ messages: [{ text: 'Olha', ...photo }] }, wa)).d.send.mock.calls).toEqual([[{ text: 'Olha', ...photo }]]);
+    expect((await go({ messages: [{ text: 'Olha', ...photo }], options: [{ id: 'a', title: 'Sim' }] }, wa)).d.send).toHaveBeenCalledTimes(2);
+  });
+  it('quem só comentou recebe o texto; a mídia não gasta a única resposta', async () => {
+    const { d, r } = await go({ messages: [{ text: 'Olha', ...photo }] }, person({ lastInboundAt: null }), { comentario_id: 'c', post_id: 'p' });
+    expect(d.privateReply).toHaveBeenCalledTimes(1);
+    expect(d.privateReply.mock.calls[0][1]).toEqual({ text: 'Olha' });
+    expect(r.events.find((x) => x.kind === 'failed')?.detail).toContain('mídia');
+  });
+});
+
 describe('botão respondido por escrito', () => {
   const pick = (titles: string[], said: string) => {
     const id = chosenOption({ options: titles.map((title, i) => ({ id: String(i), title })) }, said);
@@ -234,6 +278,20 @@ describe('conferência antes de publicar', () => {
     const nodes = [n('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'oi', match: 'exact' }] }), n('m', 'message', { ...msg('Escolha'), options: [{ id: 'a', title: 'Sim' }, { id: 'b', title: 'Não' }] }), n('x', 'message', msg('x'))];
     expect(check(nodes, ['t>m', 'm>x>opt:a']).map((i) => i.message)).toEqual([expect.stringContaining('“Não” não leva'), expect.stringContaining('fica sem resposta')]);
     expect(check(nodes, ['t>m', 'm>x>opt:a', 'm>x>opt:b', 'm>x'])).toEqual([]);
+  });
+  it('texto com botão no Instagram: até 640 letras, e nunca vazio', () => {
+    const nodes = (text: string, accountId = 'IG') => [
+      n('t', 'trigger', { trigger: 'keyword', accountId, keywords: [{ value: 'oi', match: 'exact' }] }),
+      n('m', 'message', { messages: [{ text, mediaUrl: 'https://x.com/a.jpg' }], options: [{ id: 'a', title: 'Site', url: 'https://x.com' }] }),
+    ];
+    expect(errors(check(nodes('a'.repeat(641)), ['t>m']))).toEqual([expect.stringContaining('640')]);
+    expect(errors(check(nodes('a'.repeat(641), 'WA'), ['t>m']))).toEqual([]);
+    expect(errors(check(nodes(''), ['t>m']))).toEqual([expect.stringContaining('precisa de um texto')]);
+    expect(check(nodes('oi'), ['t>m'])).toEqual([]);
+  });
+  it('mídia na primeira mensagem de quem comentou: avisa que não chega', () => {
+    const list = check([n('t', 'trigger', { trigger: 'comment', accountId: 'IG', keywords: [{ value: 'oi', match: 'exact' }] }), n('m', 'message', { messages: [{ text: 'Olha', mediaUrl: 'https://x.com/a.jpg' }] })], ['t>m']);
+    expect(list).toEqual([expect.objectContaining({ level: 'warning', nodeId: 'm', message: expect.stringContaining('mídia') })]);
   });
   it('condição sem valor não passa', () => {
     const c = (op: 'contains' | 'exists') => check([n('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'oi', match: 'exact' }] }), n('c', 'condition', { conditions: [{ field: 'message', op, value: ' ' }] })], ['t>c']);

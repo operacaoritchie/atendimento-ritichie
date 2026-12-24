@@ -144,6 +144,26 @@ describe('relógio', () => {
   });
 });
 
+describe('caminhos que terminam em outro lugar', () => {
+  it('depois de uma espera também vai para outro fluxo', async () => {
+    const a = flow({ nodes: [node('w', 'delay', { amount: 1, unit: 'hours' }), node('g', 'goTo', { flowId: G })], edges: [link('w', 'g')] });
+    const b = flow({ id: G, nodes: [node('t2', 'trigger'), node('m', 'message', { messages: [{ text: 'Segundo fluxo' }] })], edges: [link('t2', 'm')] });
+    const d = db([], [{ person: person(), session: { id: 'S1', nodeId: 'w', waiting: 'time', vars: {}, flow: a }, flows: [a, b] }]);
+    await runDue(d.client, 'tk');
+    expect(sent().map((s) => s.message)).toEqual(['Segundo fluxo']);
+    expect(d.committed()[0]).toMatchObject({ session: { id: 'S1', flowId: G } });
+  });
+  it('botão sem destino segue por “Outra resposta”', async () => {
+    const f = flow({
+      nodes: [node('t', 'trigger'), node('m', 'message', { messages: [{ text: 'Escolha' }], options: [{ id: 'a', title: 'Quero' }] }), node('x', 'message', { messages: [{ text: 'Depois' }] })],
+      edges: [link('t', 'm'), link('m', 'x')],
+    });
+    const session = { id: 'S1', nodeId: 'm', waiting: 'reply', vars: {}, flow: f };
+    await handleInbound(db([ok({ flows: [f], session })]).client, 'tk', event({ text: 'Quero', payload: `zf:${F}:m:a` }));
+    expect(sent().map((s) => s.message)).toEqual(['Depois']);
+  });
+});
+
 describe('corpo do envio', () => {
   it('no WhatsApp, link vira texto e lista longa vira opções numeradas', () => {
     const p = { platform: 'whatsapp' as const, accountId: 'WA' };

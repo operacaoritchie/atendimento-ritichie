@@ -95,6 +95,26 @@ export function outputY(n: FlowNode, handle?: string | null): number {
   return HEAD_H + i * OUT_H + OUT_H / 2;
 }
 
+type At = { x: number; y: number };
+/**
+ * Pontas de uma ligação: sai sempre da bolinha da saída e chega sempre na entrada, à esquerda do outro bloco.
+ * `centerX` e `centerY` dizem onde a linha dobra: logo depois da bolinha e, quando ela volta para trás, no vão entre os blocos.
+ */
+export function lineEnds(a: FlowNode, from: At, b: FlowNode, to: At, handle?: string | null) {
+  const i = Math.max(0, outputsOf(a).findIndex((o) => (o.handle ?? '') === (handle ?? '')));
+  const sx = from.x + BLOCK_W;
+  const tx = to.x;
+  // Saídas do mesmo bloco dobram em pontos diferentes para uma linha não cobrir a outra.
+  const offset = 18 + (i % 4) * 8;
+  const aBottom = from.y + blockHeight(a);
+  const bBottom = to.y + blockHeight(b);
+  // No mesmo vão, quem sobe passa por baixo de quem desce.
+  const lane = (top: number, bottom: number, shift: number) => (top + bottom) / 2 + shift * Math.min(8, (bottom - top) / 4);
+  const centerY =
+    to.y >= aBottom ? lane(aBottom, to.y, (i % 3) - 1) : from.y >= bBottom ? lane(bBottom, from.y, 1) : Math.max(aBottom, bBottom) + offset;
+  return { sx, sy: from.y + outputY(a, handle), tx, ty: to.y + HEAD_H / 2, offset, centerX: sx + Math.min(offset, Math.max(0, tx - sx) / 2), centerY };
+}
+
 /** Último bloco do caminho principal: a saída normal ou, se não houver, o primeiro botão ligado. */
 export function lastInLine(nodes: FlowNode[], edges: FlowEdge[]): FlowNode | undefined {
   let at = nodes.find((n) => n.type === 'trigger');

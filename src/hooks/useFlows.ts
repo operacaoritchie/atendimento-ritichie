@@ -182,7 +182,7 @@ export function useFlowContext() {
   const pipelines = usePipelines();
   const tags = useTags();
   const list = useFlowList();
-  const { accounts } = useAccounts();
+  const { accounts, isLoading: loadingAccounts } = useAccounts();
   return useMemo(() => {
     const open = (stages.data ?? []).filter((s) => s.kind === 'open');
     const usable = accounts.filter((a) => a.platform === 'instagram' || a.platform === 'whatsapp');
@@ -197,7 +197,8 @@ export function useFlowContext() {
       flow: (id) => flows.find((f) => f.id === id)?.name,
       account: (id) => {
         const a = usable.find((x) => x._id === id);
-        return a && accountLabel(a);
+        if (!a) return loadingAccounts ? 'Carregando a conta…' : undefined;
+        return accountLabel(a);
       },
     };
     const known: FlowKnown = {
@@ -207,7 +208,7 @@ export function useFlowContext() {
       accounts: usable.map((a) => ({ id: a._id, platform: a.platform })),
     };
     return { ready: !!stages.data && !!tags.data && !!list.data, open, pipelines: pipelines.data ?? [], tags: tags.data ?? [], accounts: usable, flows, names, known };
-  }, [stages.data, pipelines.data, tags.data, list.data, accounts]);
+  }, [stages.data, pipelines.data, tags.data, list.data, accounts, loadingAccounts]);
 }
 export type FlowContext = ReturnType<typeof useFlowContext>;
 

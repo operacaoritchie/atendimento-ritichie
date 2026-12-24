@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockHeight, cleanEdges, connect, freeSpot, HEAD_H, lastInLine, newBlock, outputY } from '@/lib/flows/blocks';
+import { BLOCK_W, blockHeight, cleanEdges, connect, freeSpot, HEAD_H, lastInLine, lineEnds, newBlock, outputY } from '@/lib/flows/blocks';
 import { inboundFromWebhook } from '@/lib/flows/inbound';
 import { simSay, simWait, startSim } from '@/lib/flows/simulate';
 import { buildTemplate, parseWords, type TemplateInput } from '@/lib/flows/templates';
@@ -129,6 +129,37 @@ describe('ligações do quadro', () => {
   it('bloco novo não cai em cima de outro', () => {
     expect(freeSpot([b], { x: 310, y: 10 }).y).toBeGreaterThanOrEqual(HEAD_H + 10);
     expect(outputY(a, 'opt:x')).toBeLessThan(outputY(a));
+  });
+});
+
+describe('linhas do quadro', () => {
+  const at = (x: number, y: number) => ({ x, y });
+  const a = newBlock('message', at(300, 300), { options: [{ id: 'x', title: 'Sim' }] });
+  it('toda saída sai da bolinha dela e chega na entrada do outro bloco, esteja ele onde estiver', () => {
+    for (const to of [at(600, 300), at(0, 300), at(300, 600), at(300, 0), at(0, 0), at(900, 900)]) {
+      const b = newBlock('tag', to);
+      for (const handle of ['opt:x', null]) {
+        const l = lineEnds(a, a.position, b, to, handle);
+        expect([l.sx, l.sy]).toEqual([300 + BLOCK_W, 300 + outputY(a, handle)]);
+        expect([l.tx, l.ty]).toEqual([to.x, to.y + HEAD_H / 2]);
+      }
+    }
+  });
+  it('quando volta para trás, passa pelo vão entre os blocos', () => {
+    const below = newBlock('tag', at(0, 600));
+    const l = lineEnds(a, a.position, below, below.position, null);
+    expect(l.centerY).toBeGreaterThan(300 + blockHeight(a));
+    expect(l.centerY).toBeLessThan(600);
+    const beside = newBlock('tag', at(0, 300));
+    expect(lineEnds(a, a.position, beside, beside.position, null).centerY).toBeGreaterThan(300 + blockHeight(a));
+  });
+  it('nos modelos, só volta para trás quem muda de linha', () => {
+    const { nodes, edges } = graph(input());
+    const pos = new Map(nodes.map((x) => [x.id, x.position]));
+    for (const e of edges) {
+      const [p, q] = [pos.get(e.source)!, pos.get(e.target)!];
+      expect(q.x > p.x || q.y !== p.y).toBe(true);
+    }
   });
 });
 

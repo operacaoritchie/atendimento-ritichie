@@ -6,6 +6,7 @@ import {
   Background,
   BaseEdge,
   Controls,
+  getSmoothStepPath,
   Handle,
   Position,
   ReactFlow,
@@ -19,7 +20,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { AlertTriangle } from 'lucide-react';
-import { BLOCK_COLOR, BLOCK_W, DRAG_TYPE, blockHeight, blockSummary, blockTitle, HEAD_H, hasRows, OUT_H, outputY, type Names } from '@/lib/flows/blocks';
+import { BLOCK_COLOR, BLOCK_W, DRAG_TYPE, blockHeight, blockSummary, blockTitle, HEAD_H, hasRows, lineEnds, OUT_H, outputY, type Names } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
@@ -38,12 +39,15 @@ interface Extra {
   issues: Map<string, 'error' | 'warning'>;
   visited: Set<string> | null;
 }
-const ExtraContext = createContext<Extra | null>(null);
+const ExtraContext = createContext<(Extra & { linked: Set<string> }) | null>(null);
 
 type BlockNode = Node<{ block: FlowNode }, 'block'>;
 
-const DOT =
-  '!size-5 !rounded-full !border-[3px] !border-[var(--chat-surface)] !bg-[var(--flow-gold)] after:absolute after:-inset-3 after:content-[""]';
+/** Bolinha cheia: já leva a um bloco. Vazada: ainda termina ali. */
+const DOT = '!size-5 !rounded-full after:absolute after:-inset-3 after:content-[""]';
+const DOT_ON = '!border-[3px] !border-[var(--chat-surface)] !bg-[var(--flow-gold)]';
+const DOT_OFF = '!border-[3px] !border-[var(--flow-gold)] !bg-[var(--chat-surface)]';
+const outKey = (node: string, handle?: string | null) => `${node}|${handle ?? ''}`;
 
 function BlockCard({ data, selected }: NodeProps<BlockNode>) {
   const extra = useContext(ExtraContext)!;
@@ -96,9 +100,9 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
           id={o.handle ?? MAIN}
           type="source"
           position={Position.Right}
-          className={DOT}
+          className={cn(DOT, extra.linked.has(outKey(n.id, o.handle)) ? DOT_ON : DOT_OFF)}
           style={{ top: outputY(n, o.handle) - 2 }}
-          title="Puxe até outro bloco para ligar"
+          title={extra.linked.has(outKey(n.id, o.handle)) ? 'Puxe até outro bloco para trocar a ligação' : 'Puxe até outro bloco para ligar'}
         />
       ))}
     </div>
@@ -109,57 +113,22 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
 const MAIN = 'main';
 const toHandle = (id?: string | null): string | null => (!id || id === MAIN ? null : id);
 
-type Point = [number, number];
-
-/** Linha que sai e chega pelo lado mais perto, como no desenho. Botão, prazo e condição saem sempre pela bolinha deles. */
-function route(a: FlowNode, from: { x: number; y: number }, b: FlowNode, to: { x: number; y: number }, handle?: string | null) {
-  const ha = blockHeight(a);
-  const hb = blockHeight(b);
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const multi = hasRows(a) && !!handle;
-  const sideways = Math.abs(dx) >= BLOCK_W && dy < ha && -dy < hb;
-  let s: Point, t: Point, out: Point, into: Point;
-  if (multi || sideways) {
-    out = multi || dx > 0 ? [1, 0] : [-1, 0];
-    s = [out[0] > 0 ? from.x + BLOCK_W : from.x, from.y + (out[0] > 0 ? outputY(a, handle) : HEAD_H / 2)];
-  } else {
-    out = [0, dy > 0 ? 1 : -1];
-    s = [from.x + BLOCK_W / 2, dy > 0 ? from.y + ha : from.y];
-  }
-  const right = to.x > s[0] + 10;
-  if (sideways && !multi) {
-    into = out;
-    t = [out[0] > 0 ? to.x : to.x + BLOCK_W + 12, to.y + HEAD_H / 2];
-  } else if (multi && right) {
-    into = [1, 0];
-    t = [to.x, to.y + HEAD_H / 2];
-  } else if (multi && Math.abs(dx) < BLOCK_W) {
-    // Na mesma coluna: contorna pela direita, sem passar por trás do bloco.
-    into = [-1, 0];
-    t = [to.x + BLOCK_W + 12, to.y + HEAD_H / 2];
-  } else {
-    into = [0, to.y >= from.y ? 1 : -1];
-    t = [to.x + BLOCK_W / 2, into[1] > 0 ? to.y : to.y + hb];
-  }
-  const e: Point = [t[0] - into[0] * 8, t[1] - into[1] * 8];
-  const k = Math.max(24, Math.min(60, Math.hypot(e[0] - s[0], e[1] - s[1]) / 2));
-  return {
-    line: `M ${s[0]} ${s[1]} C ${s[0] + out[0] * k} ${s[1] + out[1] * k} ${e[0] - into[0] * k} ${e[1] - into[1] * k} ${e[0]} ${e[1]}`,
-    arrow: `M ${t[0]} ${t[1]} L ${e[0] + into[1] * 6} ${e[1] + into[0] * 6} L ${e[0] - into[1] * 6} ${e[1] - into[0] * 6} Z`,
-  };
-}
+/** Meia-ponta da seta. A linha para antes dela. */
+const ARROW = 8;
 
 function FlowLine({ id, source, target, sourceHandleId, selected }: EdgeProps) {
   const a = useInternalNode<BlockNode>(source);
   const b = useInternalNode<BlockNode>(target);
   if (!a || !b) return null;
-  const { line, arrow } = route(a.data.block, a.internals.positionAbsolute, b.data.block, b.internals.positionAbsolute, toHandle(sourceHandleId));
+  const { sx, sy, tx, ty, ...bend } = lineEnds(a.data.block, a.internals.positionAbsolute, b.data.block, b.internals.positionAbsolute, toHandle(sourceHandleId));
+  const [line] = getSmoothStepPath({
+    sourceX: sx, sourceY: sy, sourcePosition: Position.Right, targetX: tx - ARROW, targetY: ty, targetPosition: Position.Left, borderRadius: 10, ...bend,
+  });
   const color = selected ? 'var(--flow-gold)' : 'var(--flow-line)';
   return (
     <>
       <BaseEdge id={id} path={line} style={{ stroke: color, strokeWidth: selected ? 3 : 2 }} interactionWidth={22} />
-      <path d={arrow} fill={color} />
+      <path d={`M ${tx} ${ty} l ${-ARROW - 1} -6 v 12 Z`} fill={color} />
     </>
   );
 }
@@ -199,7 +168,8 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
   const [narrow] = useState(() => window.innerWidth < 640);
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const { names, people, issues, visited } = extra;
-  const context = useMemo(() => ({ names, people, issues, visited }), [names, people, issues, visited]);
+  const linked = useMemo(() => new Set(edges.map((e) => outKey(e.source, e.sourceHandle))), [edges]);
+  const context = useMemo(() => ({ names, people, issues, visited, linked }), [names, people, issues, visited, linked]);
 
   useImperativeHandle(ref, () => ({
     center: () => {

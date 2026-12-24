@@ -63,6 +63,8 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
   const fieldsSet = new Set(nodes.filter((n) => n.type === 'setField' && n.data.field).map((n) => n.data.field!));
   const fromComment = triggers.length > 0 && triggers.every((t) => t.data.trigger === 'comment');
 
+  const onlyWhatsapp = triggers.length > 0 && triggers.every((t) => known.accounts.find((a) => a.id === t.data.accountId)?.platform === 'whatsapp');
+
   for (const n of nodes) {
     const d = n.data;
     if (n.type !== 'trigger' && !reached.has(n.id)) {
@@ -104,9 +106,15 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (options.some((o) => o.url !== undefined && !isUrl(o.url))) add('error', `“${nodeName(n)}” tem um botão com link inválido.`, n);
         const max = d.optionStyle === 'quick' ? 13 : 3;
         if (options.length > max) add('error', `“${nodeName(n)}”: são até ${max} ${d.optionStyle === 'quick' ? 'respostas rápidas' : 'botões'}.`, n);
+        const last = filled.at(-1);
+        if (options.length && last && !last.text?.trim()) add('error', `“${nodeName(n)}”: a mensagem com botões precisa de um texto.`, n);
+        if (options.length && d.optionStyle !== 'quick' && (last?.text ?? '').length > 640 && !onlyWhatsapp)
+          add('error', `“${nodeName(n)}”: no Instagram, o texto com botões pode ter até 640 letras.`, n);
+        if (fromComment && filled.some((m) => m.mediaUrl) && triggers.some((t) => nextNode({ nodes, edges }, t.id)?.id === n.id))
+          add('warning', `“${nodeName(n)}”: a mídia não chega para quem só comentou. O Instagram aceita texto e botões até a pessoa responder.`, n);
         if (fromComment && filled.length > 1 && triggers.some((t) => nextNode({ nodes, edges }, t.id)?.id === n.id))
           add('warning', `“${nodeName(n)}”: quem só comentou recebe apenas a primeira mensagem, até responder no Direct.`, n);
-        if (waitsForOption({ edges }, n.id)) {
+        if (waitsForOption({ nodes, edges }, n.id)) {
           for (const o of options)
             if (o.url === undefined && !nextNode({ nodes, edges }, n.id, `opt:${o.id}`)) add('warning', `“${nodeName(n)}”: o botão “${o.title}” não leva a nenhum bloco.`, n);
           if (!nextNode({ nodes, edges }, n.id)) add('warning', `“${nodeName(n)}”: quem escrever outra coisa em vez de tocar no botão fica sem resposta. Ligue a saída “Outra resposta”.`, n);
@@ -167,14 +175,14 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         warned.add(id);
         add('warning', `“${nodeName(n)}” pode não sair: quem só comentou recebe uma mensagem até responder. Coloque um botão ou uma Pergunta antes.`, n);
       }
-      const waits = n.type === 'question' || waitsForOption({ edges }, id);
+      const waits = n.type === 'question' || waitsForOption({ nodes, edges }, id);
       for (const e of edges) if (e.source === id && (!waits || e.sourceHandle === TIMEOUT)) walk(e.target, sent || talks);
     };
     for (const t of triggers) walk(t.id, false);
   }
 
   // Volta sem pergunta nem espera no meio repetiria mensagens sem parar.
-  const pauses = (n: FlowNode) => n.type === 'question' || n.type === 'delay' || waitsForOption({ edges }, n.id);
+  const pauses = (n: FlowNode) => n.type === 'question' || n.type === 'delay' || waitsForOption({ nodes, edges }, n.id);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const state = new Map<string, 1 | 2>();
   const loops = (id: string): boolean => {

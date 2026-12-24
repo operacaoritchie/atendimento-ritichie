@@ -119,9 +119,22 @@ export function chosenOption(data: FlowNodeData, text: string): string | null {
   return close.length === 1 ? close[0].id : null;
 }
 
-/** O bloco de mensagem espera a escolha quando algum botão dele leva a outro bloco. */
-export const waitsForOption = (flow: Pick<FlowGraph, 'edges'>, nodeId: string): boolean =>
-  flow.edges.some((e) => e.source === nodeId && e.sourceHandle?.startsWith('opt:'));
+/** O bloco de mensagem espera a pessoa quando tem botão de resposta e alguma saída ligada, seja a do botão ou “Outra resposta”. */
+export const waitsForOption = (flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string): boolean =>
+  !!flow.nodes.find((n) => n.id === nodeId)?.data.options?.some((o) => !o.url && o.title.trim()) && flow.edges.some((e) => e.source === nodeId);
+
+/**
+ * Mídia sai sozinha quando o canal não aceita as duas coisas juntas: o Instagram não tem legenda nem botão em foto;
+ * o WhatsApp tem legenda, mas não com botão.
+ */
+function parts(platform: FlowPerson['platform'], m: OutMessage): OutMessage[] {
+  const { mediaUrl, mediaType, ...rest } = m;
+  if (!mediaUrl) return [rest];
+  const media: OutMessage = { mediaUrl, ...(mediaType ? { mediaType } : {}) };
+  const taps = !!m.quickReplies?.length || !!m.buttons?.some((b) => !b.url);
+  const split = platform === 'instagram' ? !!(m.text?.trim() || m.buttons?.length || taps) : taps;
+  return split ? [media, rest] : [m];
+}
 
 export async function runFlow(input: {
   flow: FlowGraph;
@@ -154,6 +167,8 @@ export async function runFlow(input: {
     // Quem só comentou ainda não abriu conversa: vale uma resposta por comentário.
     const byComment = !inWindow() && c && !out.vars.direct_enviado;
     if (!inWindow() && !byComment) return void log('blocked_window', node.id);
+    // Sem gastar a única resposta: a foto não vai, mas o texto ainda pode ir.
+    if (byComment && message.mediaUrl) return void log('failed', node.id, 'A mídia não sai para quem só comentou: o Instagram aceita texto e botões até a pessoa responder.');
     try {
       if (byComment) {
         out.vars.direct_enviado = '1';
@@ -181,6 +196,7 @@ export async function runFlow(input: {
       case 'question': {
         const options = (d.options ?? []).filter((o) => o.title.trim());
         const messages = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
+        const queue: OutMessage[] = [];
         for (const [i, m] of messages.entries()) {
           const msg: OutMessage = { ...m, text: m.text ?? '' };
           if (i === messages.length - 1 && options.length) {
@@ -188,8 +204,11 @@ export async function runFlow(input: {
             if (quick) msg.quickReplies = options.map((o) => ({ title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
             else msg.buttons = options.map((o) => (o.url ? { title: o.title, url: o.url } : { title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
           }
+          queue.push(...parts(person.platform, msg));
+        }
+        for (const [i, msg] of queue.entries()) {
+          if (i) await deps.sleep(700);
           await deliver(n, msg);
-          if (i < messages.length - 1) await deps.sleep(700);
         }
         if (n.type === 'question' || waitsForOption(flow, n.id)) {
           const ms = n.type === 'question' ? durationMs(d.amount, d.unit) : 0;
