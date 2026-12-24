@@ -8,6 +8,7 @@ const state = {
   user: { id: 'u1' } as { id: string } | null,
   member: null as Member,
   leadRows: [] as { id?: string; conversation_id?: string }[],
+  linkRows: [] as { conversation_id: string }[],
   accounts: [] as { _id: string; platform: string }[],
   accountsFail: false,
 };
@@ -19,7 +20,7 @@ function fakeDb() {
       const chain = {
         select: () => chain,
         eq: () => chain,
-        limit: () => Promise.resolve({ data: state.leadRows }),
+        limit: () => Promise.resolve({ data: table === 'lead_conversations' ? state.linkRows : state.leadRows }),
         maybeSingle: () => Promise.resolve({ data: table === 'team_members' ? state.member : null }),
         then: (resolve: (v: unknown) => void) => resolve({ data: state.leadRows }),
       };
@@ -274,5 +275,17 @@ describe('accountIdOf', () => {
     });
     await accountIdOf(r);
     expect(await r.json()).toEqual({ accountId: 'j', text: 'oi' });
+  });
+});
+
+describe('segunda conversa do lead (Direct + WhatsApp)', () => {
+  it('quem só vê os próprios leads abre a segunda conversa do próprio lead', async () => {
+    state.member = { ...base, only_own_leads: true };
+    state.leadRows = [];
+    state.linkRows = [{ conversation_id: 'w1' }];
+    expect(await guardConversation('w1', 'read', req())).toBeNull();
+    expect(await visibleConversationIds()).toEqual(new Set(['w1']));
+    state.linkRows = [];
+    expect(((await guardConversation('w1', 'read', req())) as Response).status).toBe(403);
   });
 });

@@ -15,20 +15,21 @@ import { LeadAvatar } from '@/components/pipeline/lead-avatar';
 import { TagsSection } from '@/components/pipeline/lead-tags';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useLeads, useLeadSync, useSendToPipeline, useStages } from '@/hooks/useCrm';
+import { useLeadConversations, useLeads, useLeadSync, useSendToPipeline, useStages } from '@/hooks/useCrm';
 import { useStageMove } from '@/hooks/useStageMove';
 import type { Lead, PipelineStage } from '@/lib/crm-types';
 import { leadContact } from '@/lib/instagram-lead';
+import { leadOfConversation } from '@/lib/lead-conversations';
 import type { Conversation, Selection } from '@/lib/types';
 
 function useConversationLead(selected: Selection | null) {
   const leads = useLeads();
+  const links = useLeadConversations();
   const lead = selected
-    ? (leads.data?.find(
-        (l) => l.account_id === selected.accountId && l.conversation_id === selected.conversationId,
-      ) ?? null)
+    ? leadOfConversation(leads.data ?? [], links.data ?? [], selected.accountId, selected.conversationId)
     : null;
-  return { lead, isLoading: leads.isLoading };
+  // Sem as segundas conversas ainda, a tela diria "não é um lead" por um instante.
+  return { lead, isLoading: leads.isLoading || links.isLoading };
 }
 
 /** Botão do cabeçalho da conversa (telas médias e pequenas) que abre a ficha do lead. */

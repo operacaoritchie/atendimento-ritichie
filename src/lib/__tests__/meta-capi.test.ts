@@ -111,6 +111,12 @@ describe('janela de 7 dias', () => {
 });
 
 describe('planEnqueue', () => {
+  it('lead do Instagram não manda evento à Meta, nem com Lead ID nem com clique', () => {
+    const ig = lead({ platform: 'instagram', ctwa_captured_at: NOW.toISOString() });
+    expect(planEnqueue([ig], stages, [], new Set(), false, NOW)).toEqual([]);
+    expect(planEnqueue([ig], stages, [], new Set(), false, NOW, 'whatsapp')).toEqual([]);
+  });
+
   const stages = new Map<string, 'QualifiedLead' | 'Purchase'>([
     ['s-agenda', 'QualifiedLead'],
     ['s-compra', 'Purchase'],

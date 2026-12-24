@@ -181,6 +181,7 @@ export function buildEventId(leadId: string, event: MetaEventName, channel: Meta
 
 export interface QueueLead {
   id: string;
+  platform?: string | null;
   stage_id: string;
   stage_changed_at: string;
   deal_value: number | null;
@@ -203,6 +204,8 @@ export function ctwaCapturedAt(metadata: Record<string, unknown> | null | undefi
 
 /** O lead pode usar este caminho? Formulário pede Lead ID; WhatsApp pede clique registrado. */
 export function eligibleFor(lead: QueueLead, channel: MetaChannel): boolean {
+  // Lead que nasceu no Instagram não manda conversão, mesmo que depois ganhe formulário ou conversa de WhatsApp.
+  if (lead.platform === 'instagram') return false;
   return channel === 'whatsapp' ? Boolean(lead.ctwa_captured_at) : isMetaLeadId(lead.meta_lead_id);
 }
 

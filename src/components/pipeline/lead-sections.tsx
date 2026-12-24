@@ -380,14 +380,16 @@ export function FormAnswersSection({ lead }: { lead: Lead }) {
 
 export function OriginSection({ lead }: { lead: Lead }) {
   const src = lead.source;
-  if (!(src.campaignName || src.adName || src.sourceUrl || src.formName)) return null;
+  if (!(src.campaignName || src.adName || src.sourceUrl || src.formName || src.flowName)) return null;
   return (
     <Section
       title="Origem"
       collapsible
-      summary={src.formName || src.campaignName || undefined}
+      summary={src.flowName || src.formName || src.campaignName || undefined}
     >
       <ul className="space-y-1 text-sm">
+        {src.flowName && <li>Fluxo: {src.flowName}</li>}
+        {src.flowName && src.flowAt && <li>Deixou o telefone em {formatDateTimePt(src.flowAt)}</li>}
         {src.formName && <li>Formulário: {src.formName}</li>}
         {src.campaignName && <li>Campanha: {src.campaignName}</li>}
         {src.adSetName && <li>Conjunto: {src.adSetName}</li>}

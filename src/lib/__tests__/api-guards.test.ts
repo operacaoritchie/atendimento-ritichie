@@ -156,6 +156,7 @@ describe('rota nova não nasce sem proteção', () => {
     'getAccess(',
     'auth.getUser(',
     'verifyZernioSignature(',
+    'verifyFlowSignature(',
   ];
 
   const files = routeFiles(API_DIR).map((f) => ({ rel: relative(API_DIR, f).split('\\').join('/'), text: readFileSync(f, 'utf8') }));
@@ -232,14 +233,18 @@ describe('rota nova não nasce sem proteção', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('só os webhooks ficam fora do middleware: um confere a assinatura e o outro o token da ligação', () => {
+  it('só os webhooks ficam fora do middleware: dois conferem a assinatura e o outro o token da ligação', () => {
     const webhook = files.find((f) => f.rel === 'webhooks/zernio/route.ts');
     expect(webhook?.text).toContain('verifyZernioSignature(');
     const media = files.find((f) => f.rel === 'webhooks/call-media/route.ts');
     // O token é conferido antes de abrir a conexão.
     expect(media!.text.indexOf('if (!topic) return')).toBeGreaterThan(0);
     expect(media!.text.indexOf('if (!topic) return')).toBeLessThan(media!.text.indexOf('return upgradeWebSocket('));
+    // Aviso do Zernflow: a assinatura é conferida antes de qualquer gravação.
+    const flow = files.find((f) => f.rel === 'webhooks/zernflow/route.ts')!;
+    expect(flow.text.indexOf('if (!signed) return')).toBeGreaterThan(0);
+    expect(flow.text.indexOf('if (!signed) return')).toBeLessThan(flow.text.indexOf('.rpc('));
     const publicRoutes = files.filter((f) => f.rel.startsWith('webhooks/'));
-    expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/zernio/route.ts']);
+    expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/zernflow/route.ts', 'webhooks/zernio/route.ts']);
   });
 });

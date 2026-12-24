@@ -27,9 +27,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { classifyApiError } from '@/components/error-screens';
 import { useConversations } from '@/hooks/useConversations';
-import { useLeads, useTags, useTagsByLead } from '@/hooks/useCrm';
+import { useLeadConversations, useLeads, useTags, useTagsByLead } from '@/hooks/useCrm';
 import type { Tag } from '@/lib/crm-types';
 import type { ApiError } from '@/lib/api-client';
+import type { LeadConversationLink } from '@/lib/lead-conversations';
 import { conversationDisplayName, localizePreview } from '@/lib/format';
 import { conversationKey } from '@/lib/merge';
 import {
@@ -99,6 +100,7 @@ function ListSkeleton() {
 
 // At most this many desktop notifications per poll; a backlog burst (e.g.
 // waking a laptop) should never flood the OS notification center.
+const NO_LINKS: LeadConversationLink[] = [];
 const NOTIFY_CAP_PER_POLL = 3;
 const NOTIFY_BODY_MAX = 120;
 
@@ -198,6 +200,7 @@ export function ConversationListPane({
 
   // Tags live on the lead; a conversation and its lead share account + conversation id.
   const { data: leads } = useLeads();
+  const { data: leadLinks = NO_LINKS } = useLeadConversations();
   const { data: allTags = [] } = useTags();
   const tagsByLead = useTagsByLead();
   const tagsByConversation = useMemo(() => {
@@ -205,6 +208,10 @@ export function ConversationListPane({
     for (const lead of leads ?? []) {
       const tags = tagsByLead.get(lead.id);
       if (tags) map.set(conversationKey({ id: lead.conversation_id, accountId: lead.account_id }), tags);
+    }
+    for (const link of leadLinks) {
+      const tags = tagsByLead.get(link.lead_id);
+      if (tags) map.set(conversationKey({ id: link.conversation_id, accountId: link.account_id }), tags);
     }
     return map;
   }, [leads, tagsByLead]);

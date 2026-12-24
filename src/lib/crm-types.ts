@@ -40,6 +40,10 @@ export interface LeadSource {
   formAdSetId?: string;
   formCampaignId?: string;
   publisher?: string;
+  /** Fluxo de automação (Zernflow) por onde a pessoa passou e quando deixou o telefone. */
+  flowId?: string;
+  flowName?: string;
+  flowAt?: string;
 }
 
 export interface Lead {

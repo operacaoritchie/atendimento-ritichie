@@ -22,6 +22,7 @@ import type { AutomationOrigin, LeadAutomation } from '@/lib/automations';
 import type { DateType } from '@/lib/date-types';
 import type { Goal, GoalKind, GoalProgressData } from '@/lib/goals';
 import { instagramLeadRow } from '@/lib/instagram-lead';
+import type { LeadConversationLink } from '@/lib/lead-conversations';
 import { phoneKey } from '@/lib/meta-capi';
 import { createClient } from '@/lib/supabase/client';
 import type { Conversation } from '@/lib/types';
@@ -33,6 +34,7 @@ export const crmKeys = {
   stages: ['crm', 'stages'] as const,
   pipelines: ['crm', 'pipelines'] as const,
   leads: ['crm', 'leads'] as const,
+  leadConversations: ['crm', 'lead-conversations'] as const,
   team: ['crm', 'team'] as const,
   invites: ['crm', 'invites'] as const,
   me: ['crm', 'me'] as const,
@@ -101,6 +103,22 @@ export function useLeads() {
         if (!data || data.length < 1000) break;
       }
       return all;
+    },
+  });
+}
+
+/** Segunda conversa dos leads que falam no Direct e no WhatsApp. */
+export function useLeadConversations() {
+  return useQuery({
+    queryKey: crmKeys.leadConversations,
+    refetchInterval: 60_000,
+    queryFn: async (): Promise<LeadConversationLink[]> => {
+      const { data, error } = await createClient()
+        .from('lead_conversations')
+        .select('account_id, conversation_id, platform, lead_id')
+        .limit(5000);
+      fail(error);
+      return (data ?? []) as LeadConversationLink[];
     },
   });
 }

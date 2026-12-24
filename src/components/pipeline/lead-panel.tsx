@@ -25,10 +25,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLeadConversations } from '@/hooks/useCrm';
 import { useStageMove } from '@/hooks/useStageMove';
 import type { Lead, PipelineStage } from '@/lib/crm-types';
 import { isFormCard } from '@/lib/form-leads';
 import { leadContact } from '@/lib/instagram-lead';
+import { conversationsOfLead } from '@/lib/lead-conversations';
 
 export function LeadPanel({
   lead,
@@ -69,6 +71,8 @@ function PanelBody({
 }) {
   const { requestMove, dialog } = useStageMove(stages);
   const stage = stages.find((s) => s.id === lead.stage_id);
+  const links = useLeadConversations();
+  const conversations = conversationsOfLead(lead, links.data ?? []);
   const formOnly = isFormCard(lead.conversation_id);
 
   return (
@@ -104,12 +108,17 @@ function PanelBody({
           </p>
         )}
 
-        {!hideConversationLink && !formOnly && (
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/?conversation=${encodeURIComponent(`${lead.account_id}:${lead.conversation_id}`)}`}>
-              <MessageCircle /> Abrir conversa
-            </Link>
-          </Button>
+        {!hideConversationLink && conversations.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {conversations.map((c) => (
+              <Button key={`${c.accountId}:${c.conversationId}`} asChild variant="outline" size="sm">
+                <Link href={`/?conversation=${encodeURIComponent(`${c.accountId}:${c.conversationId}`)}`}>
+                  <MessageCircle />{' '}
+                  {c.platform === 'instagram' ? 'Abrir Direct' : conversations.length > 1 ? 'Abrir WhatsApp' : 'Abrir conversa'}
+                </Link>
+              </Button>
+            ))}
+          </div>
         )}
 
         {stage?.kind === 'open' && <FreeWindowSection lead={lead} />}

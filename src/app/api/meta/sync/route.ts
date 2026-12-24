@@ -132,7 +132,7 @@ async function enqueue(db: Db, isTest: boolean, now: Date, channel: MetaChannel 
     .gte('created_at', since)
     .limit(2000);
 
-  const leadCols = 'id, stage_id, stage_changed_at, deal_value, meta_lead_id, ctwa_captured_at';
+  const leadCols = 'id, platform, stage_id, stage_changed_at, deal_value, meta_lead_id, ctwa_captured_at';
   const { data: inStage } = await db.from('leads').select(leadCols).not(gate, 'is', null).in('stage_id', stageIds).limit(2000);
   const movedIds = [...new Set((moves ?? []).map((m) => m.lead_id as string))];
   const { data: moved } = movedIds.length
@@ -154,6 +154,7 @@ async function enqueue(db: Db, isTest: boolean, now: Date, channel: MetaChannel 
   const planned = planEnqueue(
     leads.map((l) => ({
       id: l.id as string,
+      platform: l.platform as string | null,
       stage_id: l.stage_id as string,
       stage_changed_at: l.stage_changed_at as string,
       deal_value: l.deal_value == null ? null : Number(l.deal_value),

@@ -51,7 +51,11 @@ export async function guardConversation(
   if (conversationId && !seesAllLeads(member)) {
     // A regra de leads do banco já esconde os de outros responsáveis.
     const { data } = await db.from('leads').select('id').eq('conversation_id', conversationId).limit(1);
-    if (!data?.length) return deny(403, 'Esta conversa pertence a outro responsável.');
+    if (!data?.length) {
+      // Pode ser a segunda conversa do lead (Direct + WhatsApp): vale a mesma regra do banco.
+      const { data: link } = await db.from('lead_conversations').select('lead_id').eq('conversation_id', conversationId).limit(1);
+      if (!link?.length) return deny(403, 'Esta conversa pertence a outro responsável.');
+    }
   }
   return null;
 }
@@ -66,8 +70,11 @@ export async function visibleConversationIds(): Promise<Set<string> | null | Res
   const access = await getAccess();
   if (access instanceof Response) return access;
   if (seesAllLeads(access.member)) return null;
-  const { data } = await access.db.from('leads').select('conversation_id').limit(5000);
-  return new Set((data ?? []).map((r: { conversation_id: string }) => r.conversation_id));
+  const [own, links] = await Promise.all([
+    access.db.from('leads').select('conversation_id').limit(5000),
+    access.db.from('lead_conversations').select('conversation_id').limit(5000),
+  ]);
+  return new Set([...(own.data ?? []), ...(links.data ?? [])].map((r: { conversation_id: string }) => r.conversation_id));
 }
 
 /** Conta (accountId) que a chamada informa: na URL, no JSON ou no formulário. */

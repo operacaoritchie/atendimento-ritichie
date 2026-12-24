@@ -132,6 +132,7 @@ export function LiveUpdates() {
       clearTimeout(timer);
       timer = setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: crmKeys.leads });
+        void queryClient.invalidateQueries({ queryKey: crmKeys.leadConversations });
         void queryClient.invalidateQueries({ queryKey: crmKeys.stages });
         void queryClient.invalidateQueries({ queryKey: crmKeys.pipelines });
         void queryClient.invalidateQueries({ queryKey: ['crm', 'events'] });
