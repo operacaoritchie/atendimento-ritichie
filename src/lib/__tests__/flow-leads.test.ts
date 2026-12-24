@@ -12,6 +12,10 @@ describe('assinatura entre o Zernflow e o CRM', () => {
   it('aceita o que foi assinado com o mesmo segredo', () => {
     expect(verifyFlowSignature(body, ts, sig, SECRET, NOW + 1000)).toBe(true);
   });
+  // O mesmo valor está no teste do Zernflow (lib/crm-lead.test.ts): se um lado mudar a conta, o teste quebra.
+  it('usa a mesma conta do Zernflow', () => {
+    expect(signFlowRequest('segredo', '1700000000000', '{}')).toBe('da741699d06456ee8d64774914d2ad87f8ca27ff4265de74eddda8555cb016e0');
+  });
   it.each([
     ['corpo mexido', () => verifyFlowSignature(`${body} `, ts, sig, SECRET, NOW)],
     ['horário mexido', () => verifyFlowSignature(body, String(NOW + 1), sig, SECRET, NOW)],
