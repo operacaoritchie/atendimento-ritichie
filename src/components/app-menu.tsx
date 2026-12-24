@@ -65,8 +65,8 @@ export function AppMenu() {
         )}
         {admin && (
           <DropdownMenuItem asChild>
-            <Link href="/automacoes">
-              <Workflow /> Automações
+            <Link href="/flows">
+              <Workflow /> Flows
             </Link>
           </DropdownMenuItem>
         )}
@@ -75,7 +75,7 @@ export function AppMenu() {
         {admin && (
           <DropdownMenuItem asChild>
             <Link href="/settings/funil">
-              <Funnel /> Configurar funil
+              <Funnel /> Funil e automações
             </Link>
           </DropdownMenuItem>
         )}

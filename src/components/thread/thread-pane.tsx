@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import type { Account, Conversation, Message, Selection } from '@/lib/types';
 import { EagleBackdrop } from './eagle-backdrop';
 import { MessageList, type MessageListApi } from './message-list';
+import { RobotPaused } from './robot-paused';
 import { ThreadHeader } from './thread-header';
 import { ThreadSearch } from './thread-search';
 import { useConfirm } from '@/components/confirm-dialog';
@@ -352,6 +353,7 @@ export function ThreadPane({
           </>
         }
       />
+      {selected && <RobotPaused accountId={selected.accountId} conversationId={selected.conversationId} />}
       {searchOpen && (
         <ThreadSearch
           query={searchQuery}

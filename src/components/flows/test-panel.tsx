@@ -1,0 +1,130 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, FastForward, RotateCcw, Send, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { FlowContext } from '@/hooks/useFlows';
+import { simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
+import type { FlowGraph } from '@/lib/flows/types';
+import { cn } from '@/lib/utils';
+
+/** Conversa de mentira com o fluxo que está na tela. Nada sai do navegador. */
+export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; ctx: FlowContext; onVisited: (ids: string[]) => void; onClose: () => void }) {
+  const trigger = flow.nodes.find((n) => n.type === 'trigger')?.data;
+  const kind = trigger?.trigger === 'comment' || trigger?.trigger === 'live' ? trigger.trigger : 'message';
+  const account = ctx.accounts.find((a) => a._id === trigger?.accountId);
+  const platform = account?.platform === 'whatsapp' ? 'whatsapp' : 'instagram';
+  const fresh = () => startSim(platform, trigger?.accountId ?? '');
+  const [sim, setSim] = useState<SimState>(fresh);
+  const [text, setText] = useState(trigger?.keywords?.[0]?.value ?? 'Oi');
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Com chaves: no Chrome novo o scrollIntoView devolve uma promessa, e o React a trataria como limpeza.
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [sim.lines.length]);
+
+  // Depois do comentário a conversa segue no Direct.
+  const commenting = kind !== 'message' && sim.lines.length === 0;
+  async function run(step: (s: SimState) => Promise<SimState>) {
+    setBusy(true);
+    try {
+      const next = await step(sim);
+      setSim(next);
+      onVisited(next.visited);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? (kind as 'comment') : 'message' }, ctx.names));
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-start justify-between gap-2 p-4 pb-3">
+        <div>
+          <h2 className="text-base font-bold">Testar</h2>
+          <p className="mt-1 text-[13px] leading-normal text-muted-foreground">Escreva como se fosse a pessoa. Nada é enviado nem gravado.</p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar o teste" className="-mt-1 -mr-2 size-11">
+          <X className="size-4" />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-y border-[var(--chat-border)] bg-[var(--chat-canvas)] p-3" role="log" aria-live="polite">
+        {sim.lines.length === 0 && (
+          <p className="py-6 text-center text-[13px] text-muted-foreground">
+            {commenting ? `A pessoa vai comentar ${kind === 'live' ? 'na live' : 'em um post'}.` : `A pessoa vai escrever no ${platform === 'whatsapp' ? 'WhatsApp' : 'Direct'}.`}
+          </p>
+        )}
+        {sim.lines.map((l, i) =>
+          l.from === 'note' ? (
+            <p key={i} className="mx-auto w-fit max-w-[90%] rounded-md bg-muted px-2.5 py-1 text-center text-xs text-muted-foreground">
+              {l.text}
+            </p>
+          ) : l.from === 'robot' ? (
+            <div key={i} className="max-w-[85%] space-y-1.5">
+              {l.public && <p className="text-xs text-muted-foreground">Resposta no comentário</p>}
+              <div className="w-fit rounded-xl rounded-bl-sm border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 py-2 text-sm whitespace-pre-wrap">
+                {l.message.mediaUrl && <span className="block text-xs text-muted-foreground">{{ image: 'Imagem', video: 'Vídeo', audio: 'Áudio' }[l.message.mediaType ?? 'image']}</span>}
+                {l.message.text}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])].map((b, j) =>
+                  'url' in b && b.url ? (
+                    <span key={j} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 text-sm">
+                      {b.title} <ExternalLink className="size-3.5" aria-label="abre um link" />
+                    </span>
+                  ) : (
+                    <Button key={j} variant="outline" size="sm" className="h-9" disabled={busy} onClick={() => void say(b.title, b.payload)}>
+                      {b.title}
+                    </Button>
+                  ),
+                )}
+              </div>
+            </div>
+          ) : (
+            <div key={i} className="ml-auto w-fit max-w-[85%] text-right">
+              {l.from === 'comment' && <p className="mb-1 text-xs text-muted-foreground">Comentou</p>}
+              <div className="rounded-xl rounded-br-sm bg-[var(--chat-bubble-outgoing)] px-3 py-2 text-left text-sm">{l.text}</div>
+            </div>
+          ),
+        )}
+        <div ref={end} />
+      </div>
+      <div className="space-y-2 p-3">
+        {sim.wait?.wakeAt && (
+          <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simWait(flow, s, ctx.names))}>
+            <FastForward /> {sim.wait.waiting === 'time' ? 'Pular a espera' : 'A pessoa não respondeu'}
+          </Button>
+        )}
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = text.trim();
+            if (!t || busy) return;
+            setText('');
+            void say(t);
+          }}
+        >
+          <Input className="h-11" value={text} autoComplete="off" onChange={(e) => setText(e.target.value)} aria-label={commenting ? 'Comentário da pessoa' : 'Mensagem da pessoa'} placeholder={commenting ? 'Comentário' : 'Mensagem'} />
+          <Button type="submit" size="icon" className="size-11 flex-none" disabled={busy || !text.trim()} aria-label={commenting ? 'Comentar' : 'Enviar'}>
+            <Send className="size-4" />
+          </Button>
+        </form>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn('h-10 text-muted-foreground', sim.lines.length === 0 && 'invisible')}
+          onClick={() => {
+            setSim(fresh());
+            setText(trigger?.keywords?.[0]?.value ?? 'Oi');
+            onVisited([]);
+          }}
+        >
+          <RotateCcw /> Começar de novo
+        </Button>
+      </div>
+    </div>
+  );
+}

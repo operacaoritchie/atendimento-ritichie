@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { blockHeight, cleanEdges, connect, freeSpot, HEAD_H, lastInLine, newBlock, outputY } from '@/lib/flows/blocks';
+import { inboundFromWebhook } from '@/lib/flows/inbound';
+import { simSay, simWait, startSim } from '@/lib/flows/simulate';
+import { buildTemplate, parseWords, type TemplateInput } from '@/lib/flows/templates';
+import type { FlowGraph } from '@/lib/flows/types';
+import { validateFlow } from '@/lib/flows/validate';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const known = { stageIds: new Set(['S']), tagIds: new Set(['T']), liveFlows: [], accounts: [{ id: 'IG', platform: 'instagram' }, { id: 'WA', platform: 'whatsapp' }] };
+const input = (patch: Partial<TemplateInput> = {}): TemplateInput => ({
+  template: 'capture', platform: 'instagram', accountId: 'IG', trigger: 'comment', word: 'CURSO', tagId: 'T', lead: { stageId: 'S', ownerId: '' }, ...patch,
+});
+const graph = (v: TemplateInput): FlowGraph => ({ id: ID, name: 'Teste', version: 1, ...buildTemplate(v) });
+const names = { stage: () => 'Curso › Novo lead', flow: () => undefined };
+
+describe('modelos do "Criar fluxo"', () => {
+  it('saem prontos para publicar, sem erro nem aviso', () => {
+    for (const v of [
+      input(),
+      input({ trigger: 'live' }),
+      input({ platform: 'whatsapp', accountId: 'WA', trigger: 'keyword' }),
+      input({ template: 'link', link: 'https://exemplo.com/grupo' }),
+      input({ tagId: undefined, lead: null }),
+    ]) {
+      const f = graph(v);
+      expect(validateFlow(f.nodes, f.edges, known, ID), JSON.stringify(v)).toEqual([]);
+    }
+  });
+  it('blocos não nascem um em cima do outro', () => {
+    const { nodes } = graph(input());
+    for (const a of nodes) for (const b of nodes) {
+      if (a === b) continue;
+      const apart = Math.abs(a.position.x - b.position.x) >= 200 || a.position.y + blockHeight(a) <= b.position.y || b.position.y + blockHeight(b) <= a.position.y;
+      expect(apart, `${a.data.label} e ${b.data.label}`).toBe(true);
+    }
+  });
+  it('separa e limpa as palavras', () => {
+    expect(parseWords(' CURSO, quero ,, CURSO').map((k) => k.value)).toEqual(['CURSO', 'quero']);
+  });
+});
+
+describe('testar sem enviar', () => {
+  it('percorre a captura do comentário até o card, pedindo o número de novo quando vem errado', async () => {
+    const f = graph(input());
+    let s = await simSay(f, startSim('instagram', 'IG'), { text: 'quero o curso', kind: 'comment' }, names);
+    const invite = s.lines.at(-1);
+    expect(invite).toMatchObject({ from: 'robot', message: { text: 'Oi, Pessoa! Vi o seu comentário. Quer receber as informações por aqui?' } });
+    const button = invite!.from === 'robot' ? invite!.message.buttons![0] : null;
+    s = await simSay(f, s, { text: button!.title, payload: button!.payload }, names);
+    expect(s.wait?.waiting).toBe('reply');
+    s = await simSay(f, s, { text: 'não sei' }, names);
+    expect(s.lines.at(-1)).toMatchObject({ message: { text: expect.stringContaining('não parece completo') } });
+    s = await simSay(f, s, { text: '11 90000-0000' }, names);
+    expect(s.wait).toBeNull();
+    expect(s.lines).toContainEqual({ from: 'note', text: 'Criaria o card em Curso › Novo lead (Pessoa Teste, 11900000000)' });
+    expect(s.visited).toHaveLength(f.nodes.length);
+  });
+  it('avisa quando a palavra não começa o fluxo e deixa pular a espera', async () => {
+    const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
+    const wait = newBlock('delay', { x: 0, y: 0 }, { amount: 2, unit: 'hours' });
+    f.nodes.push(wait);
+    f.edges = connect(f.edges, f.nodes[0].id, wait.id);
+    const no = await simSay(f, startSim('instagram', 'IG'), { text: 'oi' }, names);
+    expect(no.lines.at(-1)).toEqual({ from: 'note', text: 'Isso não começa este fluxo.' });
+    const waiting = await simSay(f, no, { text: 'curso' }, names);
+    expect(waiting.lines.at(-1)).toEqual({ from: 'note', text: 'Espera 2 horas.' });
+    expect((await simWait(f, waiting, names)).lines.at(-1)).toEqual({ from: 'note', text: 'Fim do fluxo.' });
+  });
+});
+
+describe('ligações do quadro', () => {
+  const a = newBlock('message', { x: 0, y: 0 }, { options: [{ id: 'x', title: 'Sim' }] });
+  const b = newBlock('tag', { x: 300, y: 0 });
+  const c = newBlock('tag', { x: 300, y: 200 });
+  it('cada saída leva a um lugar só', () => {
+    const edges = connect(connect(connect([], a.id, b.id, 'opt:x'), a.id, b.id), a.id, c.id, 'opt:x');
+    expect(edges.map((e) => [e.target, e.sourceHandle])).toEqual([[b.id, null], [c.id, 'opt:x']]);
+    expect(connect(edges, a.id, null, 'opt:x')).toHaveLength(1);
+  });
+  it('botão apagado leva a ligação junto', () => {
+    const edges = connect(connect([], a.id, b.id, 'opt:x'), a.id, c.id);
+    expect(cleanEdges([{ ...a, data: { ...a.data, options: [] } }, b, c], edges).map((e) => e.target)).toEqual([c.id]);
+    expect(cleanEdges([a, b], edges)).toHaveLength(1);
+  });
+  it('acha o fim do caminho principal, mesmo passando por botão', () => {
+    const { nodes, edges } = graph(input());
+    expect(lastInLine(nodes, edges)?.data.label).toBe('Confirmação');
+  });
+  it('bloco novo não cai em cima de outro', () => {
+    expect(freeSpot([b], { x: 310, y: 10 }).y).toBeGreaterThanOrEqual(HEAD_H + 10);
+    expect(outputY(a, 'opt:x')).toBeLessThan(outputY(a));
+  });
+});
+
+describe('aviso da Zernio no formato do motor', () => {
+  const account = { id: 'IG', platform: 'instagram', username: 'clinica.teste' };
+  it('comentário em publicação feita fora da Zernio usa o código da plataforma', () => {
+    const e = inboundFromWebhook({
+      id: 'ev', event: 'comment.received', account, timestamp: '2026-12-24T12:00:00Z',
+      comment: { id: 'c1', postId: null, platformPostId: 'p9', platform: 'instagram', text: 'CURSO', author: { id: 'u1', username: 'pessoa', name: 'Pessoa' } },
+    });
+    expect(e).toMatchObject({ eventId: 'comment:c1', kind: 'comment', conversationId: 'u1', commentId: 'c1', postId: 'p9', at: '2026-12-24T12:00:00Z' });
+  });
+  it('mensagem do Instagram usa o código da pessoa; do WhatsApp, o da conversa e o telefone', () => {
+    const ig = inboundFromWebhook({
+      id: 'e1', event: 'message.received', account, metadata: { quickReplyPayload: 'zf' },
+      message: { id: 'm', conversationId: 'conv', platform: 'instagram', direction: 'incoming', text: 'oi', sender: { id: 'u1', username: 'pessoa' }, sentAt: '2026-12-24T12:00:00Z' },
+    });
+    expect(ig).toMatchObject({ conversationId: 'u1', phone: null, payload: 'zf' });
+    const wa = inboundFromWebhook({
+      id: 'e2', event: 'message.received', account: { id: 'WA', platform: 'whatsapp' },
+      message: { id: 'm', conversationId: 'conv', platform: 'whatsapp', direction: 'incoming', text: 'oi', sender: { id: '5511900000000', name: 'Pessoa' } },
+    });
+    expect(wa).toMatchObject({ conversationId: 'conv', phone: '+5511900000000', payload: null });
+    expect(Number.isNaN(Date.parse(wa!.at))).toBe(false);
+  });
+  it('ignora o que a própria conta escreveu', () => {
+    const own = { id: 'dono', username: 'Clinica.Teste' };
+    expect(inboundFromWebhook({ event: 'comment.received', account, comment: { id: 'c', platform: 'instagram', text: 'CURSO', author: own } })).toBeNull();
+    expect(inboundFromWebhook({ event: 'message.received', account, message: { id: 'm', platform: 'instagram', direction: 'outgoing', sender: { id: 'x' } } })).toBeNull();
+    expect(inboundFromWebhook({ event: 'post.published', account })).toBeNull();
+  });
+});

@@ -26,7 +26,7 @@ export function MobileTabBar({ className }: { className?: string }) {
     const active = href === '/' ? pathname === '/' : pathname.startsWith(href);
     return cn(TAB, active ? 'font-medium text-primary' : 'text-muted-foreground');
   };
-  const moreActive = ['/contatos', '/automacoes', '/settings', '/team'].some((p) => pathname.startsWith(p));
+  const moreActive = ['/contatos', '/flows', '/settings', '/team'].some((p) => pathname.startsWith(p));
 
   return (
     <nav
@@ -66,15 +66,15 @@ export function MobileTabBar({ className }: { className?: string }) {
           </DropdownMenuItem>
           {admin && (
             <DropdownMenuItem asChild>
-              <Link href="/automacoes">
-                <Workflow /> Automações
+              <Link href="/flows">
+                <Workflow /> Flows
               </Link>
             </DropdownMenuItem>
           )}
           {admin && (
             <DropdownMenuItem asChild>
               <Link href="/settings/funil">
-                <Funnel /> Configurar funil
+                <Funnel /> Funil e automações
               </Link>
             </DropdownMenuItem>
           )}

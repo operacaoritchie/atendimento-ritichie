@@ -63,6 +63,16 @@
   --chat-warning-bg: oklch(0.96 0.04 90);
   --chat-warning-fg: oklch(0.45 0.1 75);
 
+  /* Quadro dos fluxos */
+  --flow-gold: #8a6a1f;
+  --flow-line: #a08a55;
+  --flow-dot: #d8d0bd;
+  --flow-border: #e6e1d6;
+  --flow-lead-bg: #fbf3df;
+  --flow-note: #f3efe4;
+  --flow-side: #fbfaf6;
+  --flow-lead-border: #d9b872;
+
   /* WhatsApp-style conversation tokens */
   --wa-bg: #efeae2;
   --wa-in: #ffffff;
@@ -106,6 +116,16 @@
   --chat-presence: oklch(0.76 0.19 150);
   --chat-warning-bg: oklch(0.28 0.04 90);
   --chat-warning-fg: oklch(0.82 0.1 90);
+
+  /* Quadro dos fluxos */
+  --flow-gold: #d9b25a;
+  --flow-line: #8f7a45;
+  --flow-dot: #3f3b32;
+  --flow-border: #3a362e;
+  --flow-lead-bg: #2e2819;
+  --flow-note: #2b281f;
+  --flow-side: #1c1b18;
+  --flow-lead-border: #7d6630;
 
   /* WhatsApp-style conversation tokens (dark) */
   --wa-bg: #0b141a;
@@ -226,3 +246,14 @@ button,
   right: -8px;
   clip-path: polygon(0 0, 100% 0, 0 100%);
 }
+
+/* Quadro dos fluxos: botões de aproximar e afastar com a cara do CRM. */
+.flow-board .react-flow__controls { display: flex; gap: 4px; }
+.flow-board .react-flow__controls-button {
+  width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px;
+  border: 1px solid var(--chat-border); background: var(--chat-surface); color: var(--foreground);
+}
+.flow-board .react-flow__controls-button:hover { background: var(--chat-hover); }
+.flow-board .react-flow__controls-button svg { width: 14px; height: 14px; fill: currentColor; }
+.flow-board .react-flow__node:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 10px; }
+.flow-board .react-flow__attribution { background: transparent; font-size: 10px; opacity: 0.6; }

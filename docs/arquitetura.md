@@ -43,16 +43,15 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 | `meta/sync`, `meta/forms` | Fila e envio dos eventos de conversão; lista de formulários |
 | `usage/sync` | Preenche o livro-caixa de mensagens do mês |
 | `push/config`, `subscribe`, `unsubscribe`, `test` | Notificações neste aparelho |
-| `webhooks/zernio` | Recebe "mensagem recebida" da Zernio e dispara o push. Sem sessão: confere a assinatura |
-| `webhooks/zernflow` | Recebe quem passou pelo bloco "Lead no Zerncrm" de um fluxo do Zernflow. Sem sessão: confere a assinatura e o horário (vale 5 minutos) |
-| `flows`, `flows/import` | Só administrador: lista os fluxos do Zernflow e traz quem já tinha deixado o telefone (sem `commit` é só a prévia) |
+| `webhooks/zernio` | Recebe mensagens e comentários da Zernio: grava o lead do WhatsApp, dispara o push e, depois de responder, passa pelos fluxos. Sem sessão: confere a assinatura |
+| `webhooks/flows-tick` | Relógio dos fluxos, chamado a cada minuto. Sem sessão: confere o segredo `FLOWS_TICK_SECRET` |
 | `mcp` | Servidor MCP (consulta, alteração e envio de mensagem, conforme as chaves do painel). Sem cookie de sessão: confere o token OAuth do Supabase Auth. Veja [`mcp.md`](mcp.md) |
 
 As chamadas à Zernio têm tempo limite de 30 s até a resposta começar (120 s em envio de arquivo). Passado o prazo, a rota devolve 504 em JSON (`upstream_timeout`). As três sincronizações têm `maxDuration` de 120 s.
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 34 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 36 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
@@ -64,8 +63,9 @@ Tudo está em `supabase/migrations/`, em 34 arquivos, para rodar em ordem.
 | `lead_date_types` | Tipos da data marcada |
 | `lead_automations` | Regras por origem |
 | `lead_conversations` | Segunda conversa de um lead: a mesma pessoa no Direct e no WhatsApp, em um card só. Vê quem vê o lead e o canal dela; ninguém grava direto |
-| `flow_lead_routes` | Destino de cada fluxo do Zernflow: etapa, responsável, etiquetas, ligado ou não. Só o administrador lê; grava por `flow_route_save` |
-| `flow_lead_deliveries` | Um registro por aviso recebido, para não repetir. Só guarda nome e telefone enquanto a pessoa aguarda o fluxo ter destino |
+| `flows`, `flow_versions` | O desenho que está sendo editado e cada versão publicada. O que roda é a versão publicada |
+| `flow_people`, `flow_sessions` | Quem passou por um fluxo (respostas, etiquetas, pausa do robô) e em que bloco está. Só pelas funções do banco |
+| `flow_events`, `flow_inbound` | O que aconteceu em cada bloco e os avisos já tratados (7 dias), para não repetir |
 | `crm_goals` | Metas do mês |
 | `lead_blocklist` | Telefones de leads excluídos, que não voltam a virar lead (chave: DDD + últimos 8 dígitos). Leem os aprovados; só o administrador grava e apaga |
 | `message_ledger`, `usage_settings`, `usage_adjustments` | Consumo de mensagens (só metadados) |
@@ -94,7 +94,7 @@ Revogar o acesso de alguém pode levar até 15 segundos para valer no middleware
 
 - **Chave da Zernio** só no servidor. As únicas variáveis públicas são o endereço e a chave pública do Supabase e a flag do discador.
 - **Webhook:** confere o formato e a assinatura `X-Zernio-Signature` (HMAC-SHA256 do corpo, comparação em tempo constante). Como não tem sessão, lê os aparelhos por funções do banco que exigem um segredo; no banco fica só o hash SHA-256 dele. Não usa a chave de serviço do Supabase.
-- **Zernflow:** as chamadas dos dois lados levam HMAC-SHA256 de `horário.corpo` (na leitura, `horário.endereço com a consulta`) com um segredo em comum. O telefone não passa pelo navegador na importação.
+- **Fluxos:** o motor (`src/lib/flows`) não conhece banco nem rede e é o mesmo do botão Testar. No servidor, `flow_begin` prende uma pessoa por vez e `flow_commit` grava o resultado de uma vez; as duas exigem o `PUSH_WEBHOOK_TOKEN`. O bloco "Chamar outro sistema" recusa endereços da rede interna.
 - **Cabeçalhos** em todas as respostas (`next.config.ts`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy` com `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` e `Permissions-Policy` (câmera, pagamento e USB desligados; microfone e localização só para o próprio app).
 - **Otimizador de imagens desligado** (`images: { unoptimized: true }`): o app só usa `<img>`, então `/_next/image` não existe.
 - **Eventos da Meta sem dados pessoais** e livro-caixa de mensagens sem o texto das conversas.
@@ -131,7 +131,7 @@ Limites conhecidos:
    - Gere o par VAPID com `npx web-push generate-vapid-keys` e preencha as três variáveis `VAPID_*`.
    - Escolha um valor para `PUSH_WEBHOOK_TOKEN` e grave o hash SHA-256 dele (em hexadecimal) na única linha de `private.push_webhook_secret`.
    - Registre na Zernio um webhook para o evento de mensagem recebida, apontando para `https://SEU-DOMINIO/api/webhooks/zernio`, e coloque o segredo dele em `ZERNIO_WEBHOOK_SECRET`.
-6. **Zernflow (opcional):** gere um segredo e coloque o mesmo valor em `ZERNFLOW_WEBHOOK_SECRET` aqui e em `ZERNCRM_WEBHOOK_SECRET` no Zernflow; preencha `ZERNFLOW_URL` aqui e `ZERNCRM_URL` e `ZERNCRM_WORKSPACE_ID` lá. Usa também o `PUSH_WEBHOOK_TOKEN` do passo 5.
+6. **Fluxos (opcional):** usa o passo 5. No webhook da Zernio, marque também o evento de comentário recebido. Para os blocos com espera, preencha `FLOWS_TICK_SECRET` e agende no Supabase (`pg_cron` + `pg_net`) um `POST` por minuto para `/api/webhooks/flows-tick`, com o cabeçalho `Authorization: Bearer <segredo>`.
 7. **Deploy:** qualquer hospedagem de Next.js serve. Na Vercel, cada push em `main` vira deploy. Depois de trocar uma variável, faça um deploy novo a partir do Git.
 
 ## Limites gerais

@@ -313,7 +313,7 @@ function FunnelSettings() {
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-4 p-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Configurar funil</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Funil e automações</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Pipelines, etapas, etiquetas, tipos de data e regras automáticas. A mudança vale para o pipeline, os
               resultados e o painel do lead.

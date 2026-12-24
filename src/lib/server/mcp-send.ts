@@ -2,6 +2,7 @@ import { canSeeChannel, canSend } from '@/lib/crm-access';
 import { loadMcpSettings } from '@/lib/mcp/settings';
 import { loadLead } from '@/lib/mcp/write-tools';
 import { McpToolError, type McpContext } from '@/lib/mcp/tools';
+import { humanReplied } from '@/lib/server/flows';
 import { recordSent } from '@/lib/server/ledger';
 import { hasApiKey, zernioFetch } from '@/lib/server/zernio';
 import { friendlyUsageError } from '@/lib/usage';
@@ -76,6 +77,7 @@ export async function enviarMensagem(ctx: McpContext, args: EnviarMensagemArgs) 
     );
   }
 
+  await humanReplied(ctx.db, lead.account_id, lead.conversation_id);
   const data = json?.data as { messageId?: unknown } | undefined;
   if (typeof data?.messageId === 'string' && data.messageId) {
     await recordSent(ctx.db, {

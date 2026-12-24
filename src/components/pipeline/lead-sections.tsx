@@ -389,7 +389,7 @@ export function OriginSection({ lead }: { lead: Lead }) {
     >
       <ul className="space-y-1 text-sm">
         {src.flowName && <li>Fluxo: {src.flowName}</li>}
-        {src.flowName && src.flowAt && <li>Deixou o telefone em {formatDateTimePt(src.flowAt)}</li>}
+        {src.flowName && src.flowAt && <li>Passou pelo fluxo em {formatDateTimePt(src.flowAt)}</li>}
         {src.formName && <li>Formulário: {src.formName}</li>}
         {src.campaignName && <li>Campanha: {src.campaignName}</li>}
         {src.adSetName && <li>Conjunto: {src.adSetName}</li>}

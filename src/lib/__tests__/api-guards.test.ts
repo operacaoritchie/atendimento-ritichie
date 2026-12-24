@@ -156,7 +156,7 @@ describe('rota nova não nasce sem proteção', () => {
     'getAccess(',
     'auth.getUser(',
     'verifyZernioSignature(',
-    'verifyFlowSignature(',
+    'secretMatches(',
   ];
 
   const files = routeFiles(API_DIR).map((f) => ({ rel: relative(API_DIR, f).split('\\').join('/'), text: readFileSync(f, 'utf8') }));
@@ -233,18 +233,18 @@ describe('rota nova não nasce sem proteção', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('só os webhooks ficam fora do middleware: dois conferem a assinatura e o outro o token da ligação', () => {
+  it('só os webhooks ficam fora do middleware: um confere a assinatura, um o token da ligação e um o segredo do relógio', () => {
     const webhook = files.find((f) => f.rel === 'webhooks/zernio/route.ts');
     expect(webhook?.text).toContain('verifyZernioSignature(');
     const media = files.find((f) => f.rel === 'webhooks/call-media/route.ts');
     // O token é conferido antes de abrir a conexão.
     expect(media!.text.indexOf('if (!topic) return')).toBeGreaterThan(0);
     expect(media!.text.indexOf('if (!topic) return')).toBeLessThan(media!.text.indexOf('return upgradeWebSocket('));
-    // Aviso do Zernflow: a assinatura é conferida antes de qualquer gravação.
-    const flow = files.find((f) => f.rel === 'webhooks/zernflow/route.ts')!;
-    expect(flow.text.indexOf('if (!signed) return')).toBeGreaterThan(0);
-    expect(flow.text.indexOf('if (!signed) return')).toBeLessThan(flow.text.indexOf('.rpc('));
+    // Relógio dos fluxos: o segredo é conferido antes de rodar qualquer coisa.
+    const tick = files.find((f) => f.rel === 'webhooks/flows-tick/route.ts')!;
+    expect(tick.text.indexOf('if (!secretMatches(')).toBeGreaterThan(0);
+    expect(tick.text.indexOf('if (!secretMatches(')).toBeLessThan(tick.text.indexOf('await runDue('));
     const publicRoutes = files.filter((f) => f.rel.startsWith('webhooks/'));
-    expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/zernflow/route.ts', 'webhooks/zernio/route.ts']);
+    expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/flows-tick/route.ts', 'webhooks/zernio/route.ts']);
   });
 });

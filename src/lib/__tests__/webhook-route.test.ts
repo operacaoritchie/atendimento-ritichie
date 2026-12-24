@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => vi.fn());
 const sendPush = vi.hoisted(() => vi.fn());
+const handleInbound = vi.hoisted(() => vi.fn(async () => 'idle'));
+const later = vi.hoisted(() => [] as (() => Promise<void>)[]);
+
+// after() só existe dentro de uma requisição de verdade: aqui guarda o que rodaria depois da resposta.
+vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (fn: () => Promise<void>) => void later.push(fn) }));
+vi.mock('@/lib/server/flows', () => ({ handleInbound, runDue: vi.fn(async () => 0) }));
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
 vi.mock('@/lib/server/push', () => ({ pushConfigured: () => true, sendPush }));
@@ -49,6 +55,8 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_fake';
   rpc.mockReset();
   sendPush.mockReset();
+  handleInbound.mockClear();
+  later.length = 0;
   sendPush.mockResolvedValue({ sent: 1, gone: [], failed: 0 });
   rpc.mockImplementation(async (name: string) => {
     if (name === 'push_webhook_is_blocked') return { data: false };
@@ -165,5 +173,32 @@ describe('webhook da Zernio', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ lead: 'error', sent: 1 });
     log.mockRestore();
+  });
+
+  it('passa a mensagem pelos fluxos só depois de responder, já com o lead gravado', async () => {
+    const body = JSON.stringify(event);
+    expect((await post(body, sign(body))).status).toBe(200);
+    expect(handleInbound).not.toHaveBeenCalled();
+    expect(rpc.mock.calls.some(([name]) => name === 'server_save_leads')).toBe(true);
+    await later[0]();
+    expect(handleInbound).toHaveBeenCalledWith(expect.anything(), 'token-de-teste', expect.objectContaining({ kind: 'message', conversationId: CONV, text: 'Oi' }));
+  });
+
+  it('comentário do Instagram vai para os fluxos, sem virar lead nem notificação', async () => {
+    const body = JSON.stringify({
+      id: 'ev9', event: 'comment.received', account: { id: ACC, platform: 'instagram', username: 'conta.teste' },
+      comment: { id: 'c1', postId: 'p1', platform: 'instagram', text: 'CURSO', author: { id: 'u1', username: 'pessoa' } },
+    });
+    expect((await post(body, sign(body))).status).toBe(200);
+    await later[0]();
+    expect(handleInbound).toHaveBeenCalledWith(expect.anything(), 'token-de-teste', expect.objectContaining({ kind: 'comment', commentId: 'c1' }));
+    expect(sendPush).not.toHaveBeenCalled();
+  });
+
+  it('fluxo que falha não derruba o webhook', async () => {
+    handleInbound.mockRejectedValueOnce(new Error('banco fora'));
+    const body = JSON.stringify(event);
+    expect((await post(body, sign(body))).status).toBe(200);
+    await expect(later[0]()).resolves.toBeUndefined();
   });
 });

@@ -1,17 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
+import { inboundFromWebhook } from '@/lib/flows/inbound';
 import { buildPushPayload, verifyZernioSignature, type PushPayload } from '@/lib/push';
+import { handleInbound, runDue } from '@/lib/server/flows';
 import { pushConfigured, sendPush, type PushTarget } from '@/lib/server/push';
 import { saveLeads, sessionlessDb } from '@/lib/server/server-leads';
 import { leadFromWebhook } from '@/lib/webhook-lead';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+// Os fluxos rodam depois da resposta: a Zernio desiste de esperar em 5 segundos.
+export const maxDuration = 60;
 
 /**
  * Receptor dos avisos da Zernio. Sem sessão de usuário: a prova de que veio da Zernio é a assinatura
  * do corpo (X-Zernio-Signature). Mensagem recebida de WhatsApp:
  *  - cria o lead (ou atualiza a última mensagem) na hora, com ou sem alguém com o CRM aberto;
+ *  - passa pelos fluxos (menu Flows), que também ouvem o Direct e os comentários do Instagram;
  *  - vira notificação para os aparelhos cadastrados; os que o serviço de push disser que morreram são apagados.
  */
 export async function POST(req: Request) {
@@ -34,11 +39,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Corpo inválido.' }, { status: 400 });
   }
 
+  const inbound = inboundFromWebhook(event);
   const payload = buildPushPayload(event);
-  if (!payload) return NextResponse.json({ ok: true, ignored: true });
+  // O lead do WhatsApp nasce antes: o bloco "Lead no Zerncrm" precisa encontrar o card.
+  const flows = () => {
+    if (!inbound) return;
+    after(async () => {
+      try {
+        await handleInbound(db, token, inbound);
+        await runDue(db, token, 5);
+      } catch (err) {
+        console.error('webhook: fluxo', err instanceof Error ? err.message : err);
+      }
+    });
+  };
+  if (!payload) {
+    flows();
+    return NextResponse.json({ ok: true, ignored: !inbound });
+  }
 
   // Uma coisa não derruba a outra: o lead é gravado mesmo se o push falhar, e o contrário.
   const [lead, push] = await Promise.all([saveLead(db, token, event), notify(db, token, payload)]);
+  flows();
   if (!push) return NextResponse.json({ error: 'Não foi possível ler os aparelhos.', lead }, { status: 500 });
   return NextResponse.json({ ok: true, lead, ...push });
 }

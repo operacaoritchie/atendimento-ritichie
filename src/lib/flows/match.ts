@@ -1,0 +1,69 @@
+import { plain } from './fields';
+import { TIMEOUT, INVALID, type FlowEdge, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type TriggerKind } from './types';
+
+/** Escolhe por onde um aviso entra: botão tocado, palavra-chave, primeira mensagem ou qualquer mensagem. */
+
+export interface FlowEntry {
+  flow: FlowGraph;
+  nodeId: string;
+  handle?: string;
+}
+
+const PAYLOAD = /^zf:([0-9a-f-]{36}):([\w-]{1,60}):([\w-]{1,40})$/i;
+/** O código do botão diz de qual fluxo, bloco e botão ele é: funciona mesmo tocado dias depois. */
+export const optionPayload = (flowId: string, nodeId: string, optionId: string) => `zf:${flowId}:${nodeId}:${optionId}`;
+
+export function readPayload(payload: string | null): { flowId: string; nodeId: string; optionId: string } | null {
+  const m = payload ? PAYLOAD.exec(payload) : null;
+  return m && { flowId: m[1], nodeId: m[2], optionId: m[3] };
+}
+
+export function keywordHit(data: FlowNodeData, text: string): boolean {
+  const said = plain(text);
+  if (!said) return false;
+  return (data.keywords ?? []).some((k) => {
+    const word = plain(k.value);
+    if (!word) return false;
+    if (k.match === 'exact') return said === word;
+    if (k.match === 'startsWith') return said.startsWith(word);
+    // "live" não pode casar com "liveira": palavra inteira quando ela é feita só de letras e números.
+    return /^[a-z0-9 ]+$/.test(word) ? ` ${said.replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${word} `) : said.includes(word);
+  });
+}
+
+const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
+  e.kind === 'comment' ? ['comment'] : e.kind === 'live' ? ['live'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
+
+export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean): FlowEntry | null {
+  const tapped = event.kind === 'message' ? readPayload(event.payload) : null;
+  if (tapped) {
+    const flow = flows.find((f) => f.id === tapped.flowId);
+    if (flow?.nodes.some((n) => n.id === tapped.nodeId)) {
+      return { flow, nodeId: tapped.nodeId, handle: `opt:${tapped.optionId}` };
+    }
+  }
+  for (const kind of kindsFor(event, first)) {
+    for (const flow of flows) {
+      const node = flow.nodes.find(
+        (n) =>
+          n.type === 'trigger' &&
+          (n.data.trigger ?? 'keyword') === kind &&
+          (!n.data.accountId || n.data.accountId === event.accountId) &&
+          // Comentário sem palavra escolhida responde a qualquer comentário.
+          (kind === 'first' || kind === 'any' || (kind !== 'keyword' && !n.data.keywords?.length) || keywordHit(n.data, event.text)),
+      );
+      if (node) return { flow, nodeId: node.id };
+    }
+  }
+  return null;
+}
+
+/** Próximo bloco. A saída normal é a que não é de botão, prazo nem erro. */
+export function nextNode(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string, handle?: string): FlowNode | null {
+  const edge = flow.edges.find((e: FlowEdge) => {
+    if (e.source !== nodeId) return false;
+    const h = e.sourceHandle || undefined;
+    return handle ? h === handle : !h || (h !== TIMEOUT && h !== INVALID && !h.startsWith('opt:'));
+  });
+  return (edge && flow.nodes.find((n) => n.id === edge.target)) ?? null;
+}

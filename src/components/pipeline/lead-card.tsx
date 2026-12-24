@@ -128,6 +128,12 @@ export function LeadCard({
 
           {identity && <p className="truncate text-xs text-muted-foreground">{identity}</p>}
 
+          {lead.source.flowName && (
+            <p className="w-fit max-w-full truncate rounded-full bg-[var(--flow-lead-bg)] px-2 py-0.5 text-xs font-medium" title={`Veio do fluxo ${lead.source.flowName}`}>
+              Fluxo · {lead.source.flowName}
+            </p>
+          )}
+
           {showMoneyHere && (
             <p className="text-sm font-medium tabular-nums">{formatBRL(lead.deal_value!)}</p>
           )}

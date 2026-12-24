@@ -53,7 +53,7 @@ Limites conhecidos: o valor em R$ é escondido na tela, não no banco; lead sem 
 - **Excluir (só administrador):** o botão aparece na barra de ações em lote, com confirmação. Apaga o lead com as notas, o histórico, as etiquetas e os registros de envio à Meta, e **não dá para desfazer**. O telefone vai para a lista de bloqueio (veja abaixo); contato do Instagram, que não tem telefone, não entra nela. O que já foi enviado à Meta continua lá.
 - Clicar na linha abre a mesma ficha do lead do Pipeline. As permissões são as mesmas do resto do sistema.
 
-## Configurar funil (`/settings/funil`, só administrador)
+## Funil e automações (`/settings/funil`, só administrador)
 
 - **Etapas:** renomear, trocar a cor e o tipo, reordenar, criar e excluir. A etapa que recebe os leads novos não pode ser excluída; etapa com leads ou histórico também não; sempre existe pelo menos uma de ganho e uma de perda. As regras ficam no banco.
 - **Etiquetas:** renomear, trocar a cor e excluir, com a contagem de leads de cada uma. Qualquer pessoa aprovada cria e aplica etiquetas no painel do lead.
@@ -95,13 +95,19 @@ Avisa a Meta, pela Zernio, quando um lead de anúncio avança no funil, para a c
 
 Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "Novo lead", com as respostas e o Lead ID, sem enviar nenhuma mensagem. Se a pessoa escrever depois, a conversa se encaixa no mesmo card (pelo telefone). O administrador escolhe se todos os formulários viram card ou só os marcados.
 
-## Automações (`/automacoes`, só administrador)
+## Flows (`/flows`, só administrador)
 
-- No Zernflow, o bloco **Lead no Zerncrm** manda para o CRM quem deixou o telefone em um fluxo do Instagram. Chega em cerca de 1 minuto; se o CRM estiver fora do ar, o Zernflow tenta de novo por 24 horas, e a conversa com a pessoa não para.
-- A tela lista os fluxos do Zernflow e o administrador escolhe, para cada fluxo, a etapa, o responsável e as etiquetas. O destino fica no CRM: trocar não mexe no fluxo que está no ar. Fluxo sem destino deixa as pessoas aguardando, e elas entram quando ele for ligado.
-- **Criar fluxo** e **Editar blocos** abrem o editor do Zernflow em outra aba.
-- **Trazer quem já passou** importa quem tinha deixado o telefone antes do bloco, com uma prévia da contagem. Nenhuma mensagem é enviada. Até 2.000 pessoas por fluxo.
-- Quem já está no CRM (pela conversa ou pelo telefone) não muda de etapa nem de responsável: ganha a origem, as etiquetas e a conversa do Direct.
+- **Fluxos:** respostas automáticas montadas com blocos, no Instagram e no WhatsApp. **Criar fluxo** pergunta o nome, o modelo de partida (captura de telefone, enviar link, em branco), quando começa e o que acontece no funil.
+- **Editor:** os blocos são arrastados para o quadro (no celular, tocados em **+ Bloco**) e ligados pela bolinha dourada. O desenho se salva sozinho; se o fluxo mudar em outra janela, o editor avisa em vez de gravar por cima.
+- **Blocos:** Mensagem, Pergunta, Guardar resposta, Condição, Esperar, Etiqueta, Chamar atendente, Lead no Zerncrm, Responder comentário, Teste A/B, Ir para outro fluxo, Chamar outro sistema e Parar de receber.
+- **Começos:** palavra em comentário, palavra na live, palavra na mensagem, primeira mensagem ou qualquer mensagem.
+- **Testar** conversa com o desenho da tela, sem enviar nem gravar nada.
+- **Publicar** confere o fluxo antes: erro impede, aviso só alerta. Quem está no meio termina na versão em que começou.
+- **Atendente e robô:** quando alguém da equipe responde pelo CRM, os fluxos param naquela conversa por 24 horas. O botão **Devolver ao robô**, na conversa, desfaz.
+- Quem só comentou recebe uma única mensagem no Direct até responder (regra do Instagram). Fora da janela de 24 horas, as mensagens livres não saem.
+- **PARAR** ou **SAIR** tira a pessoa de todos os fluxos; **VOLTAR** traz de volta.
+- **Resultados:** entradas, leads, mensagens e quantas pessoas passaram em cada bloco.
+- Quem já está no CRM (pela conversa ou pelo telefone) não muda de etapa nem de responsável: ganha a origem, as etiquetas e a conversa do Direct. O bloco tem a opção de mover para a etapa escolhida.
 - **Um card, duas conversas:** se a pessoa do Instagram escreve no WhatsApp com o mesmo telefone, a conversa entra no mesmo card, com os botões **Abrir Direct** e **Abrir WhatsApp**.
 - Lead que nasceu no Instagram não gera evento de conversão para a Meta.
 

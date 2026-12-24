@@ -1,4 +1,5 @@
 import { guardConversation } from '@/lib/server/access';
+import { humanReplied } from '@/lib/server/flows';
 import { recordSent } from '@/lib/server/ledger';
 import {
   forwardMultipart,
@@ -81,10 +82,13 @@ export async function POST(req: Request, ctx: Ctx) {
     });
   }
 
+  const db = await createClient();
+  await humanReplied(db, accountId ?? new URL(req.url).searchParams.get('accountId'), conversationId);
+
   // Enviado: entra no livro-caixa (só metadados) para o contador de consumo.
   const data = json?.data as { messageId?: unknown } | undefined;
   if (typeof data?.messageId === 'string' && data.messageId) {
-    await recordSent(await createClient(), {
+    await recordSent(db, {
       messageId: data.messageId,
       accountId,
       conversationId,
