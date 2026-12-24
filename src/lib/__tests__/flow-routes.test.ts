@@ -84,7 +84,7 @@ describe('fluxos e importação (só administrador)', () => {
   });
   it('lista os fluxos com a chamada assinada', async () => {
     h.fetch.mockResolvedValue(Response.json({ flows: [{ id: 'f1', name: 'CURSO', status: 'published', hasBlock: true }] }));
-    expect(await (await listFlows()).json()).toEqual({ configured: true, flows: [{ id: 'f1', name: 'CURSO', status: 'published', hasBlock: true }] });
+    expect(await (await listFlows()).json()).toEqual({ configured: true, editorUrl: 'https://flow.test/dashboard/flows', flows: [{ id: 'f1', name: 'CURSO', status: 'published', hasBlock: true }] });
     const [url, init] = h.fetch.mock.calls[0] as [string, { headers: Record<string, string> }];
     expect(url).toBe('https://flow.test/api/internal/crm/flows');
     expect(verifyFlowSignature('/api/internal/crm/flows', init.headers['x-zernflow-timestamp'], init.headers['x-zernflow-signature'], SECRET, Date.now())).toBe(true);

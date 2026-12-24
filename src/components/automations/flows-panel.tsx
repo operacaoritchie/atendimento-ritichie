@@ -1,14 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/confirm-dialog';
 import { selectClass } from '@/components/pipeline/lead-sections';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useMe, usePipelines, useStages, useTags, useTeam } from '@/hooks/useCrm';
+import { usePipelines, useStages, useTags, useTeam } from '@/hooks/useCrm';
 import { useFlowActions, useFlowRoutes, useFlows } from '@/hooks/useFlows';
 import { canSeeChannel, memberName } from '@/lib/crm-access';
 import type { Pipeline, PipelineStage, Tag, TeamMember } from '@/lib/crm-types';
@@ -188,7 +188,17 @@ function FlowForm({ flow, lists }: { flow: FlowRow; lists: Lists }) {
   );
 }
 
-function FlowCard({ flow, lists, answered }: { flow: FlowRow; lists: Lists; answered: boolean }) {
+function FlowCard({
+  flow,
+  lists,
+  answered,
+  editorUrl,
+}: {
+  flow: FlowRow;
+  lists: Lists;
+  answered: boolean;
+  editorUrl?: string;
+}) {
   const r = flow.route;
   const recent = r ? recentSummary(r.day) : null;
   const waiting = r?.waiting ?? 0;
@@ -213,29 +223,35 @@ function FlowCard({ flow, lists, answered }: { flow: FlowRow; lists: Lists; answ
         waiting > 0 ? (
           <span className={cn(pill, AMBER)}>{waiting} aguardando</span>
         ) : (
-          <span className={cn(pill, on ? GREEN : GRAY)}>{on ? 'Ligado' : 'Desligado'}</span>
+          <span className={cn(pill, on ? GREEN : GRAY)}>{on ? 'Vai para o funil' : 'Sem destino'}</span>
         )
       }
     >
-      {on && <p className="mb-3 text-xs text-muted-foreground">{statusLabel(flow, answered)}</p>}
+      {(on || (editorUrl && flow.status !== null)) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{on && statusLabel(flow, answered)}</p>
+          {editorUrl && flow.status !== null && (
+            <Button asChild variant="outline" size="sm">
+              <a href={`${editorUrl}/${flow.id}`} target="_blank" rel="noopener noreferrer">
+                Editar blocos <ExternalLink className="size-3.5" aria-label="abre em outra aba" />
+              </a>
+            </Button>
+          )}
+        </div>
+      )}
       <FlowForm flow={flow} lists={lists} />
     </Disclosure>
   );
 }
 
-/** Integrações (só administrador): para onde vai quem passa por cada fluxo do Zernflow. */
-export function ZernflowPanel() {
-  const { data: me } = useMe();
-  const isAdmin = me?.role === 'admin';
-  const flows = useFlows(isAdmin);
-  const routes = useFlowRoutes(isAdmin);
+/** Automações (só administrador): os fluxos do Zernflow e para onde vai quem passa por cada um. */
+export function FlowsPanel() {
+  const flows = useFlows(true);
+  const routes = useFlowRoutes(true);
   const stages = useStages();
   const pipelines = usePipelines();
   const tags = useTags();
   const team = useTeam();
-  const [showOthers, setShowOthers] = useState(false);
-
-  if (!isAdmin) return null;
 
   const lists: Lists = {
     stages: stages.data ?? [],
@@ -245,75 +261,73 @@ export function ZernflowPanel() {
   };
   const loading = flows.isLoading || routes.isLoading || stages.isLoading || pipelines.isLoading;
   const rows = mergeFlows(flows.data?.flows ?? [], routes.data ?? []);
-  const main = rows.filter((f) => f.main);
-  const others = rows.filter((f) => !f.main);
   const notConfigured = flows.data?.configured === false;
   const answered = flows.data?.configured === true;
+  const editorUrl = flows.data?.editorUrl;
 
   return (
-    <section>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold">Zernflow</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Quem deixa o telefone em um fluxo do Instagram vira lead aqui. Escolha para onde vai quem passa por cada fluxo.
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-64 max-w-xl flex-1">
+          <h1 className="text-xl font-semibold tracking-tight">Automações</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Fluxos que respondem sozinhos no Instagram. Escolha para onde vai, no funil, quem deixa o telefone em cada um.
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={flows.isFetching}
-          onClick={() => {
-            void flows.refetch();
-            void routes.refetch();
-          }}
-        >
-          <RefreshCw className={cn('size-4', flows.isFetching && 'animate-spin')} aria-hidden /> Atualizar
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={flows.isFetching}
+            onClick={() => {
+              void flows.refetch();
+              void routes.refetch();
+            }}
+          >
+            <RefreshCw className={cn('size-4', flows.isFetching && 'animate-spin')} aria-hidden /> Atualizar
+          </Button>
+          {editorUrl && (
+            <Button asChild size="sm">
+              <a href={editorUrl} target="_blank" rel="noopener noreferrer">
+                <Plus /> Criar fluxo
+              </a>
+            </Button>
+          )}
+        </div>
       </div>
 
-      <div className="mt-3 space-y-2">
-        {loading ? (
-          <>
-            <Skeleton className="h-14 w-full rounded-lg" />
-            <Skeleton className="h-14 w-full rounded-lg" />
-          </>
-        ) : (
-          <>
-            {routes.isError && (
-              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-                {routes.error.message}
-              </p>
-            )}
-            {flows.isError && (
-              <p role="alert" className="rounded-lg bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-400">
-                {flows.error.message}
-              </p>
-            )}
-            {notConfigured && (
-              <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
-                O CRM ainda não está ligado ao Zernflow. Falta configurar as chaves no servidor.
-              </p>
-            )}
-            {main.map((f) => (
-              <FlowCard key={f.id} flow={f} lists={lists} answered={answered} />
-            ))}
-            {main.length === 0 && !flows.isError && !notConfigured && (
-              <p className="rounded-lg border border-dashed border-[var(--chat-border)] px-4 py-5 text-center text-sm text-muted-foreground">
-                Nenhum fluxo tem o bloco “Lead no Zerncrm” ainda. Coloque o bloco no Zernflow, logo depois da pergunta do telefone.
-              </p>
-            )}
-            {others.length > 0 && (
-              <>
-                <Button variant="ghost" size="sm" aria-expanded={showOthers} onClick={() => setShowOthers((v) => !v)}>
-                  {showOthers ? 'Esconder' : 'Mostrar'} {plural(others.length, 'fluxo sem o bloco', 'fluxos sem o bloco')}
-                </Button>
-                {showOthers && others.map((f) => <FlowCard key={f.id} flow={f} lists={lists} answered={answered} />)}
-              </>
-            )}
-          </>
-        )}
-      </div>
+      {loading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-14 w-full rounded-lg" />
+          <Skeleton className="h-14 w-full rounded-lg" />
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {routes.isError && (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              {routes.error.message}
+            </p>
+          )}
+          {flows.isError && (
+            <p role="alert" className="rounded-lg bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-400">
+              {flows.error.message}
+            </p>
+          )}
+          {notConfigured && (
+            <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
+              O CRM ainda não está ligado ao Zernflow. Falta configurar as chaves no servidor.
+            </p>
+          )}
+          {rows.map((f) => (
+            <FlowCard key={f.id} flow={f} lists={lists} answered={answered} editorUrl={editorUrl} />
+          ))}
+          {rows.length === 0 && answered && (
+            <p className="rounded-lg border border-dashed border-[var(--chat-border)] px-4 py-5 text-center text-sm text-muted-foreground">
+              Nenhum fluxo ainda. Toque em “Criar fluxo” para montar o primeiro.
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

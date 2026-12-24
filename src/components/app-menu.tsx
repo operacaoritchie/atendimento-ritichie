@@ -11,6 +11,7 @@ import {
   Funnel,
   Users,
   BookUser,
+  Workflow,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -62,12 +63,19 @@ export function AppMenu() {
             </Link>
           </DropdownMenuItem>
         )}
+        {admin && (
+          <DropdownMenuItem asChild>
+            <Link href="/automacoes">
+              <Workflow /> Automações
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">Configurações</DropdownMenuLabel>
         {admin && (
           <DropdownMenuItem asChild>
             <Link href="/settings/funil">
-              <Funnel /> Funil e automações
+              <Funnel /> Configurar funil
             </Link>
           </DropdownMenuItem>
         )}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { LayoutDashboard, MessagesSquare, SquareKanban, LogOut, Blocks, Funnel, Users, BookUser, Settings, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, MessagesSquare, SquareKanban, LogOut, Blocks, Funnel, Users, BookUser, Settings, ChevronDown, Workflow } from 'lucide-react';
 import { AppMenu } from '@/components/app-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { UsagePill } from '@/components/usage/usage-meter';
@@ -16,13 +16,14 @@ import { useMe } from '@/hooks/useCrm';
 import { canViewResults } from '@/lib/crm-access';
 import { cn } from '@/lib/utils';
 
-type Page = 'inbox' | 'pipeline' | 'contacts' | 'results' | 'funnel' | 'team' | 'settings';
+type Page = 'inbox' | 'pipeline' | 'contacts' | 'results' | 'automations' | 'funnel' | 'team' | 'settings';
 
 const TITLES: Record<Page, string> = {
   inbox: 'Conversas',
   pipeline: 'Pipeline',
   contacts: 'Contatos',
   results: 'Dashboard',
+  automations: 'Automações',
   funnel: 'Configurar funil',
   team: 'Equipe',
   settings: 'Integrações',
@@ -66,6 +67,13 @@ export function CrmNav({ active, children }: { active: Page; children?: React.Re
           </Link>
         </Button>
       )}
+      {me?.role === 'admin' && (
+        <Button variant="ghost" size="sm" asChild className={cn(link('automations'), 'hidden lg:inline-flex')}>
+          <Link href="/automacoes">
+            <Workflow /> Automações
+          </Link>
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -83,7 +91,7 @@ export function CrmNav({ active, children }: { active: Page; children?: React.Re
           {me?.role === 'admin' && (
             <DropdownMenuItem asChild>
               <Link href="/settings/funil" aria-current={active === 'funnel' ? 'page' : undefined}>
-                <Funnel /> Funil e automações
+                <Funnel /> Configurar funil
               </Link>
             </DropdownMenuItem>
           )}

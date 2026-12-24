@@ -1,6 +1,6 @@
 import { plural } from '@/lib/utils';
 
-/** Regras puras da aba Zernflow: juntar os fluxos com os destinos e escrever os resumos. */
+/** Regras puras da tela Automações: juntar os fluxos com os destinos e escrever os resumos. */
 
 export interface ZernflowFlow {
   id: string;

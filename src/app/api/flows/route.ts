@@ -11,7 +11,9 @@ export async function GET() {
   if (!zernflowConfigured()) return Response.json({ configured: false, flows: [] });
   try {
     const { flows } = await zernflowGet<{ flows: unknown[] }>('/api/internal/crm/flows');
-    return Response.json({ configured: true, flows });
+    // Endereço do editor de blocos, que por enquanto abre no próprio Zernflow.
+    const editorUrl = new URL('/dashboard/flows', process.env.ZERNFLOW_URL).toString();
+    return Response.json({ configured: true, editorUrl, flows });
   } catch (err) {
     console.error('zernflow: lista de fluxos', err instanceof Error ? err.message : err);
     return Response.json({ error: 'O Zernflow não respondeu. Tente de novo em instantes.' }, { status: 502 });

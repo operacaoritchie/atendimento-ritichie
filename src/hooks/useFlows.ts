@@ -17,7 +17,7 @@ export function useFlows(enabled: boolean) {
     queryKey: flowKeys.flows,
     enabled,
     staleTime: 60_000,
-    queryFn: () => apiFetch<{ configured: boolean; flows: ZernflowFlow[] }>('/api/flows'),
+    queryFn: () => apiFetch<{ configured: boolean; editorUrl?: string; flows: ZernflowFlow[] }>('/api/flows'),
   });
 }
 
