@@ -214,7 +214,7 @@ export function ConversationListPane({
       if (tags) map.set(conversationKey({ id: link.conversation_id, accountId: link.account_id }), tags);
     }
     return map;
-  }, [leads, tagsByLead]);
+  }, [leads, leadLinks, tagsByLead]);
   const conversations = useMemo(
     () =>
       filters.tag

@@ -12,6 +12,7 @@ import {
 import { PlatformIcon } from '@/components/platform-icon';
 import { McpPanel } from '@/components/mcp/mcp-panel';
 import { LoginBrandPanel } from '@/components/settings/login-brand-panel';
+import { ZernflowPanel } from '@/components/settings/zernflow-panel';
 import { FormsPanel } from '@/components/meta/forms-panel';
 import { MetaPanel } from '@/components/meta/meta-panel';
 import { PushPanel } from '@/components/push-panel';
@@ -90,6 +91,7 @@ function AccountRow({
 const TABS = [
   { value: 'conexoes', label: 'Conexões' },
   { value: 'meta', label: 'Meta' },
+  { value: 'zernflow', label: 'Zernflow', adminOnly: true },
   { value: 'assistente', label: 'Assistente' },
   { value: 'entrada', label: 'Entrada', adminOnly: true },
 ] as const;
@@ -271,6 +273,16 @@ function SettingsContent() {
           >
             <McpPanel />
           </TabsContent>
+
+          {isAdmin && (
+            <TabsContent
+              value="zernflow"
+              forceMount
+              className="data-[state=inactive]:hidden [&>section:first-child]:mt-5"
+            >
+              <ZernflowPanel />
+            </TabsContent>
+          )}
 
           {isAdmin && (
             <TabsContent
