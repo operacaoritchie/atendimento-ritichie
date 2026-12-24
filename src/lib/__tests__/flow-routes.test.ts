@@ -120,5 +120,10 @@ describe('fluxos e importação (só administrador)', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain('Escolha o destino');
   });
+  it('mais gente do que cabe em uma importação: avisa, em vez de trazer só uma parte', async () => {
+    h.fetch.mockImplementation(async () => page([item], 'mais'));
+    expect((await imp({ flowId: 'f1', commit: true })).status).toBe(413);
+    expect(h.userRpc).not.toHaveBeenCalled();
+  });
   it('sem fluxo: 400', async () => expect((await imp({})).status).toBe(400));
 });

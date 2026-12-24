@@ -195,11 +195,13 @@ function FlowCard({ flow, lists, answered }: { flow: FlowRow; lists: Lists; answ
   const stage = lists.stages.find((s) => s.id === r?.stage_id);
   const pipeline = lists.pipelines.find((p) => p.id === stage?.pipeline_id);
   const on = Boolean(r?.enabled && stage);
+  // Só na abertura da tela: se acompanhasse os dados, o cartão fecharia sozinho ao salvar.
+  const [startOpen] = useState(waiting > 0 && !on);
   return (
     <Disclosure
       title={flow.name}
       className="bg-[var(--chat-surface)]"
-      defaultOpen={waiting > 0 && !on}
+      defaultOpen={startOpen}
       hint={
         <>
           {on && stage ? `Vai para ${pipeline ? `${pipeline.name}, ` : ''}${stage.name}` : statusLabel(flow, answered)}

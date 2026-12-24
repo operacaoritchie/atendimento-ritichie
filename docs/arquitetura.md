@@ -44,13 +44,15 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 | `usage/sync` | Preenche o livro-caixa de mensagens do mês |
 | `push/config`, `subscribe`, `unsubscribe`, `test` | Notificações neste aparelho |
 | `webhooks/zernio` | Recebe "mensagem recebida" da Zernio e dispara o push. Sem sessão: confere a assinatura |
+| `webhooks/zernflow` | Recebe quem passou pelo bloco "Lead no Zerncrm" de um fluxo do Zernflow. Sem sessão: confere a assinatura e o horário (vale 5 minutos) |
+| `flows`, `flows/import` | Só administrador: lista os fluxos do Zernflow e traz quem já tinha deixado o telefone (sem `commit` é só a prévia) |
 | `mcp` | Servidor MCP (consulta, alteração e envio de mensagem, conforme as chaves do painel). Sem cookie de sessão: confere o token OAuth do Supabase Auth. Veja [`mcp.md`](mcp.md) |
 
 As chamadas à Zernio têm tempo limite de 30 s até a resposta começar (120 s em envio de arquivo). Passado o prazo, a rota devolve 504 em JSON (`upstream_timeout`). As três sincronizações têm `maxDuration` de 120 s.
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 31 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 34 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
@@ -61,6 +63,9 @@ Tudo está em `supabase/migrations/`, em 31 arquivos, para rodar em ordem.
 | `tags`, `lead_tags` | Etiquetas |
 | `lead_date_types` | Tipos da data marcada |
 | `lead_automations` | Regras por origem |
+| `lead_conversations` | Segunda conversa de um lead: a mesma pessoa no Direct e no WhatsApp, em um card só. Vê quem vê o lead e o canal dela; ninguém grava direto |
+| `flow_lead_routes` | Destino de cada fluxo do Zernflow: etapa, responsável, etiquetas, ligado ou não. Só o administrador lê; grava por `flow_route_save` |
+| `flow_lead_deliveries` | Um registro por aviso recebido, para não repetir. Só guarda nome e telefone enquanto a pessoa aguarda o fluxo ter destino |
 | `crm_goals` | Metas do mês |
 | `lead_blocklist` | Telefones de leads excluídos, que não voltam a virar lead (chave: DDD + últimos 8 dígitos). Leem os aprovados; só o administrador grava e apaga |
 | `message_ledger`, `usage_settings`, `usage_adjustments` | Consumo de mensagens (só metadados) |
@@ -89,6 +94,7 @@ Revogar o acesso de alguém pode levar até 15 segundos para valer no middleware
 
 - **Chave da Zernio** só no servidor. As únicas variáveis públicas são o endereço e a chave pública do Supabase e a flag do discador.
 - **Webhook:** confere o formato e a assinatura `X-Zernio-Signature` (HMAC-SHA256 do corpo, comparação em tempo constante). Como não tem sessão, lê os aparelhos por funções do banco que exigem um segredo; no banco fica só o hash SHA-256 dele. Não usa a chave de serviço do Supabase.
+- **Zernflow:** as chamadas dos dois lados levam HMAC-SHA256 de `horário.corpo` (na leitura, `horário.endereço com a consulta`) com um segredo em comum. O telefone não passa pelo navegador na importação.
 - **Cabeçalhos** em todas as respostas (`next.config.ts`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy` com `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` e `Permissions-Policy` (câmera, pagamento e USB desligados; microfone e localização só para o próprio app).
 - **Otimizador de imagens desligado** (`images: { unoptimized: true }`): o app só usa `<img>`, então `/_next/image` não existe.
 - **Eventos da Meta sem dados pessoais** e livro-caixa de mensagens sem o texto das conversas.
@@ -104,7 +110,7 @@ Limites conhecidos:
 
 ## Testes e CI
 
-- `npm test` roda o vitest (687 testes em 47 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
+- `npm test` roda o vitest (785 testes em 57 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
 - **Testes de permissão:**
   - `server-access.test.ts`: as guardas (login, aprovação, enviar, canal, só os próprios leads).
   - `middleware.test.ts`: o que fica aberto, o que responde 401 e 403, e a aprovação guardada por 15 s.
@@ -125,7 +131,8 @@ Limites conhecidos:
    - Gere o par VAPID com `npx web-push generate-vapid-keys` e preencha as três variáveis `VAPID_*`.
    - Escolha um valor para `PUSH_WEBHOOK_TOKEN` e grave o hash SHA-256 dele (em hexadecimal) na única linha de `private.push_webhook_secret`.
    - Registre na Zernio um webhook para o evento de mensagem recebida, apontando para `https://SEU-DOMINIO/api/webhooks/zernio`, e coloque o segredo dele em `ZERNIO_WEBHOOK_SECRET`.
-6. **Deploy:** qualquer hospedagem de Next.js serve. Na Vercel, cada push em `main` vira deploy. Depois de trocar uma variável, faça um deploy novo a partir do Git.
+6. **Zernflow (opcional):** gere um segredo e coloque o mesmo valor em `ZERNFLOW_WEBHOOK_SECRET` aqui e em `ZERNCRM_WEBHOOK_SECRET` no Zernflow; preencha `ZERNFLOW_URL` aqui e `ZERNCRM_URL` e `ZERNCRM_WORKSPACE_ID` lá. Usa também o `PUSH_WEBHOOK_TOKEN` do passo 5.
+7. **Deploy:** qualquer hospedagem de Next.js serve. Na Vercel, cada push em `main` vira deploy. Depois de trocar uma variável, faça um deploy novo a partir do Git.
 
 ## Limites gerais
 

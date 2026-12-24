@@ -95,6 +95,15 @@ Avisa a Meta, pela Zernio, quando um lead de anúncio avança no funil, para a c
 
 Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "Novo lead", com as respostas e o Lead ID, sem enviar nenhuma mensagem. Se a pessoa escrever depois, a conversa se encaixa no mesmo card (pelo telefone). O administrador escolhe se todos os formulários viram card ou só os marcados.
 
+## Fluxos do Zernflow viram lead (Integrações, `/settings`, só administrador)
+
+- No Zernflow, o bloco **Lead no Zerncrm** manda para o CRM quem deixou o telefone em um fluxo do Instagram. Chega em cerca de 1 minuto; se o CRM estiver fora do ar, o Zernflow tenta de novo por 24 horas, e a conversa com a pessoa não para.
+- Na aba **Zernflow** o administrador escolhe, para cada fluxo, a etapa, o responsável e as etiquetas. O destino fica no CRM: trocar não mexe no fluxo que está no ar. Fluxo sem destino deixa as pessoas aguardando, e elas entram quando ele for ligado.
+- **Trazer quem já passou** importa quem tinha deixado o telefone antes do bloco, com uma prévia da contagem. Nenhuma mensagem é enviada. Até 2.000 pessoas por fluxo.
+- Quem já está no CRM (pela conversa ou pelo telefone) não muda de etapa nem de responsável: ganha a origem, as etiquetas e a conversa do Direct.
+- **Um card, duas conversas:** se a pessoa do Instagram escreve no WhatsApp com o mesmo telefone, a conversa entra no mesmo card, com os botões **Abrir Direct** e **Abrir WhatsApp**.
+- Lead que nasceu no Instagram não gera evento de conversão para a Meta.
+
 ## Notificações push
 
 - Avisa quando um lead escreve no WhatsApp, mesmo com o CRM fechado. Cada pessoa liga em cada aparelho.

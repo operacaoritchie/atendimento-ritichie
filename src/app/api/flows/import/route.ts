@@ -22,8 +22,8 @@ export async function POST(req: Request) {
   if (!flowId) return Response.json({ error: 'Escolha o fluxo.' }, { status: 400 });
 
   const items: FlowItem[] = [];
+  let cursor: string | null = null;
   try {
-    let cursor: string | null = null;
     for (let page = 0; page < MAX_PAGES; page++) {
       const params = new URLSearchParams({ flowId, ...(cursor ? { cursor } : {}) });
       const data: { contacts: unknown[]; nextCursor: string | null } = await zernflowGet(`/api/internal/crm/contacts?${params}`);
@@ -38,6 +38,8 @@ export async function POST(req: Request) {
     console.error('zernflow: contatos do fluxo', err instanceof Error ? err.message : err);
     return Response.json({ error: 'O Zernflow não respondeu. Nada foi importado.' }, { status: 502 });
   }
+
+  if (cursor) return Response.json({ error: 'Este fluxo tem mais de 2.000 pessoas com telefone. Nada foi importado.' }, { status: 413 });
 
   const { data, error } = await access.db.rpc('flow_leads_import', {
     p_flow_id: flowId,

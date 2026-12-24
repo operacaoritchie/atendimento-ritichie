@@ -50,6 +50,7 @@ npm run dev        # http://localhost:4100
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Notificações push | Só para push |
 | `ZERNIO_WEBHOOK_SECRET` | Confere a assinatura do webhook da Zernio | Só para push |
 | `PUSH_WEBHOOK_TOKEN` | Segredo que o servidor apresenta ao banco (notificações e criação de leads quando a mensagem chega) | Para push e leads no servidor |
+| `ZERNFLOW_URL`, `ZERNFLOW_WEBHOOK_SECRET` | Ligação com o Zernflow (fluxos do Instagram que viram lead) | Só para o Zernflow |
 | `ZERNIO_API_URL` | Outro endereço da API (padrão `https://zernio.com/api`) | Não |
 
 Nunca coloque valores reais dessas variáveis no repositório.
