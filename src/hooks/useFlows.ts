@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useAccounts } from '@/hooks/useAccounts';
 import { usePipelines, useStages, useTags } from '@/hooks/useCrm';
-import { cleanEdges, type Names } from '@/lib/flows/blocks';
+import { SaveConflict } from '@/lib/flows/autosave';
+import type { Names } from '@/lib/flows/blocks';
 import type { FlowEdge, FlowNode } from '@/lib/flows/types';
 import type { FlowKnown } from '@/lib/flows/validate';
 import { createClient } from '@/lib/supabase/client';
@@ -66,6 +67,12 @@ export function useFlowList(enabled = true) {
   });
 }
 
+export async function loadFlowDraft(id: string): Promise<FlowDraft | null> {
+  const { data, error } = await createClient().from('flows').select(DRAFT).eq('id', id).maybeSingle();
+  fail(error);
+  return data as FlowDraft | null;
+}
+
 /** O fluxo aberto no editor. Não recarrega sozinho: quem manda no desenho é a tela. */
 export function useFlowDraft(id: string, enabled = true) {
   return useQuery({
@@ -75,11 +82,7 @@ export function useFlowDraft(id: string, enabled = true) {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    queryFn: async (): Promise<FlowDraft | null> => {
-      const { data, error } = await createClient().from('flows').select(DRAFT).eq('id', id).maybeSingle();
-      fail(error);
-      return data as FlowDraft | null;
-    },
+    queryFn: () => loadFlowDraft(id),
   });
 }
 
@@ -96,19 +99,17 @@ export function useFlowStats(id: string | null, since: string | null = null) {
   });
 }
 
-export class FlowConflict extends Error {}
-
-/** Salva o rascunho e devolve a nova revisão. Lança FlowConflict se o fluxo mudou em outra janela. */
+/** Salva o rascunho e devolve a nova revisão. Lança SaveConflict se o fluxo mudou em outra janela. */
 export async function saveFlowDraft(draft: Pick<FlowDraft, 'id' | 'name' | 'nodes' | 'edges' | 'updated_at'>): Promise<string> {
   const { data, error } = await createClient()
     .from('flows')
-    .update({ name: draft.name, nodes: draft.nodes, edges: cleanEdges(draft.nodes, draft.edges) })
+    .update({ name: draft.name, nodes: draft.nodes, edges: draft.edges })
     .eq('id', draft.id)
     .eq('updated_at', draft.updated_at)
     .select('updated_at')
     .maybeSingle();
   fail(error);
-  if (!data) throw new FlowConflict('Este fluxo mudou em outra janela.');
+  if (!data) throw new SaveConflict('Este fluxo mudou em outra janela.');
   return (data as { updated_at: string }).updated_at;
 }
 

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { plain } from '@/lib/flows/fields';
-import { findEntry, nextNode } from '@/lib/flows/match';
+import { findEntry, nextNode, startsByWord } from '@/lib/flows/match';
+import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import type { FlowEvent, FlowGraph, FlowInbound, FlowNode, FlowPerson } from '@/lib/flows/types';
 import { zernioFetch } from '@/lib/server/zernio';
@@ -22,8 +23,6 @@ type Begin =
   | { status: 'idle' | 'duplicate' | 'busy' }
   | { status: 'ok'; person: FlowPerson; first: boolean; flows: FlowGraph[]; session: SessionRow | null };
 
-const STOP = new Set(['sair', 'parar', 'pare', 'stop', 'descadastrar', 'unsubscribe']);
-const BACK = new Set(['voltar', 'start']);
 const BUSY_TRIES = 25;
 const MAX_JUMPS = 5;
 
@@ -43,20 +42,9 @@ async function zernioPost(path: string, body: Record<string, unknown>): Promise<
   throw new Error(`A Zernio recusou (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
 }
 
-/** Corpo do envio. No WhatsApp botão de link não existe: vira texto. */
+/** Corpo do envio, já do jeito que o canal aceita. */
 export function sendBody(person: Pick<FlowPerson, 'platform' | 'accountId'>, m: OutMessage): Record<string, unknown> {
-  let text = m.text ?? '';
-  let buttons = m.buttons;
-  let quickReplies = m.quickReplies;
-  if (person.platform === 'whatsapp') {
-    const links = (buttons ?? []).filter((b) => b.url);
-    if (links.length) text = [text, ...links.map((b) => `${b.title}: ${b.url}`)].filter(Boolean).join('\n\n');
-    buttons = (buttons ?? []).filter((b) => !b.url);
-    if (quickReplies && quickReplies.length > 3) {
-      text = [text, quickReplies.map((q, i) => `${i + 1}. ${q.title}`).join('\n')].filter(Boolean).join('\n\n');
-      quickReplies = undefined;
-    }
-  }
+  const { text = '', buttons, quickReplies } = forChannel(person.platform, m);
   return {
     accountId: person.accountId,
     message: text,
@@ -170,17 +158,17 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
   let did = 'ignored';
   try {
     const said = event.kind === 'message' ? plain(event.text) : '';
-    if (STOP.has(said)) {
+    if (STOP_WORDS.has(said)) {
       result = { optedOut: true, session: { status: 'done' } };
       did = 'opted_out';
       if (!person.optedOut) {
         await depsFor(db, token, person, () => flows[0])
-          .send({ text: 'Pronto, você não vai mais receber mensagens automáticas. Para voltar a receber, escreva VOLTAR.' })
+          .send({ text: STOP_REPLY })
           .catch((err) => console.error('flows: confirmação de saída', err));
       }
       return did;
     }
-    if (person.optedOut && BACK.has(said)) {
+    if (person.optedOut && BACK_WORDS.has(said)) {
       result = { optedOut: false };
       return (did = 'opted_in');
     }
@@ -195,10 +183,13 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
     const tapped = entry?.handle !== undefined;
     if (session && event.kind === 'message' && !tapped) {
       const back = resumeFrom(session.flow, session, { text: event.text });
-      if (!back) return (did = 'still_waiting');
-      const vars = { ...session.vars, ...base };
-      result = outcomeRow(await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false }, flows), session.id);
-      return (did = 'resumed');
+      if (back) {
+        const vars = { ...session.vars, ...base };
+        result = outcomeRow(await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false }, flows), session.id);
+        return (did = 'resumed');
+      }
+      // Parada em um botão ou em uma espera, a pessoa escreveu a palavra de um fluxo: começa esse fluxo.
+      if (!entry || !startsByWord(entry)) return (did = 'still_waiting');
     }
     if (!entry) return did;
     const start = nextNode(entry.flow, entry.nodeId, entry.handle);

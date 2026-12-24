@@ -1,7 +1,7 @@
 import { plain } from './fields';
 import { nextNode } from './match';
 import { waitsForOption } from './run';
-import { INVALID, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
+import { durationMs, INVALID, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /** Confere o fluxo antes de publicar. Erro impede; aviso só alerta. */
 export interface FlowIssue {
@@ -106,6 +106,11 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (options.length > max) add('error', `“${nodeName(n)}”: são até ${max} ${d.optionStyle === 'quick' ? 'respostas rápidas' : 'botões'}.`, n);
         if (fromComment && filled.length > 1 && triggers.some((t) => nextNode({ nodes, edges }, t.id)?.id === n.id))
           add('warning', `“${nodeName(n)}”: quem só comentou recebe apenas a primeira mensagem, até responder no Direct.`, n);
+        if (waitsForOption({ edges }, n.id)) {
+          for (const o of options)
+            if (o.url === undefined && !nextNode({ nodes, edges }, n.id, `opt:${o.id}`)) add('warning', `“${nodeName(n)}”: o botão “${o.title}” não leva a nenhum bloco.`, n);
+          if (!nextNode({ nodes, edges }, n.id)) add('warning', `“${nodeName(n)}”: quem escrever outra coisa em vez de tocar no botão fica sem resposta. Ligue a saída “Outra resposta”.`, n);
+        }
         break;
       }
       case 'commentReply':
@@ -114,11 +119,14 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         break;
       case 'delay':
         if (!d.amount || d.amount <= 0) add('error', 'Diga quanto tempo esperar.', n);
+        else if (durationMs(d.amount, d.unit) >= 24 * 3_600_000)
+          add('warning', 'Depois de 24 horas sem a pessoa escrever, as mensagens seguintes não saem (regra do Instagram e do WhatsApp).', n);
         break;
       case 'condition':
         if (!d.conditions?.length) add('error', `“${nodeName(n)}” está sem regra.`, n);
         for (const c of d.conditions ?? []) {
           if (c.field === 'tag' && !known.tagIds.has(c.value)) add('error', `“${nodeName(n)}”: escolha a etiqueta.`, n);
+          else if (c.op !== 'exists' && c.op !== 'notExists' && !c.value.trim()) add('error', `“${nodeName(n)}” tem uma regra sem valor.`, n);
           if (c.field.startsWith('field:') && !fieldsSet.has(c.field.slice(6))) add('warning', `“${nodeName(n)}” usa um campo que este fluxo não guarda.`, n);
         }
         break;
@@ -144,6 +152,25 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       case 'optOut':
         break;
     }
+  }
+
+  // Quem só comentou recebe uma mensagem até responder: a segunda, sem resposta no meio, não sai.
+  if (fromComment) {
+    const seen = new Set<string>();
+    const warned = new Set<string>();
+    const walk = (id: string, sent: boolean) => {
+      const n = nodes.find((x) => x.id === id);
+      if (!n || seen.has(`${id}:${sent}`)) return;
+      seen.add(`${id}:${sent}`);
+      const talks = n.type === 'message' || n.type === 'question';
+      if (talks && sent && !warned.has(id)) {
+        warned.add(id);
+        add('warning', `“${nodeName(n)}” pode não sair: quem só comentou recebe uma mensagem até responder. Coloque um botão ou uma Pergunta antes.`, n);
+      }
+      const waits = n.type === 'question' || waitsForOption({ edges }, id);
+      for (const e of edges) if (e.source === id && (!waits || e.sourceHandle === TIMEOUT)) walk(e.target, sent || talks);
+    };
+    for (const t of triggers) walk(t.id, false);
   }
 
   // Volta sem pergunta nem espera no meio repetiria mensagens sem parar.

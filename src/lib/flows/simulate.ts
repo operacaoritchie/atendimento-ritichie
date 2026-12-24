@@ -1,6 +1,7 @@
-import { fieldSlug } from './fields';
 import { durationLabel } from './blocks';
-import { findEntry, nextNode } from './match';
+import { fieldSlug, plain } from './fields';
+import { findEntry, nextNode, startsByWord } from './match';
+import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from './message';
 import { resumeFrom, runFlow, type FlowDeps, type FlowWait, type OutMessage } from './run';
 import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
 
@@ -18,6 +19,8 @@ export interface SimState {
   lines: SimLine[];
   /** Blocos por onde a pessoa passou, para acender no quadro. */
   visited: string[];
+  /** Quanto o relógio do teste já andou, em milissegundos: pular uma espera de 3 dias conta como 3 dias. */
+  ahead: number;
 }
 
 const PERSON: FlowPerson = {
@@ -27,7 +30,7 @@ const PERSON: FlowPerson = {
 
 export const startSim = (platform: FlowPerson['platform'], accountId: string): SimState => ({
   person: { ...PERSON, platform, accountId, ...(platform === 'whatsapp' ? { username: null, phone: '+5511900000000' } : {}) },
-  vars: {}, wait: null, lines: [], visited: [],
+  vars: {}, wait: null, lines: [], visited: [], ahead: 0,
 });
 
 export interface SimNames {
@@ -38,9 +41,9 @@ export interface SimNames {
 async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars: Record<string, string>, names: SimNames): Promise<SimState> {
   const lines: SimLine[] = [...sim.lines];
   const note = (text: string) => void lines.push({ from: 'note', text });
-  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message });
+  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message: forChannel(sim.person.platform, message) });
   const deps: FlowDeps = {
-    now: () => Date.now(),
+    now: () => Date.now() + sim.ahead,
     random: () => Math.random(),
     sleep: async () => {},
     send: robot,
@@ -52,7 +55,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
       return 'created';
     },
     onEvent(e) {
-      if (e.kind === 'blocked_window') note('Esta mensagem não sairia: quem só comentou recebe uma mensagem até responder.');
+      if (e.kind === 'blocked_window') note(sim.person.lastInboundAt ? 'Esta mensagem não sairia: passaram 24 horas desde a última mensagem da pessoa.' : 'Esta mensagem não sairia: quem só comentou recebe uma mensagem até responder.');
       if (e.kind === 'invalid') note('A resposta não está no formato pedido.');
       if (e.kind === 'failed') note(e.detail ?? 'Falhou.');
       if (e.kind === 'handoff') note('O robô para e a conversa fica com a equipe.');
@@ -65,10 +68,11 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
   if (r.wait?.waiting === 'time' && waiting) note(`Espera ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
   if (!r.wait && !r.goTo && !r.handoff) note('Fim do fluxo.');
   return {
-    person: { ...sim.person, fields: r.fields, tagIds: r.tagIds },
+    person: { ...sim.person, fields: r.fields, tagIds: r.tagIds, paused: r.handoff, optedOut: r.optedOut ?? sim.person.optedOut },
     vars: r.vars,
     wait: r.wait,
     lines,
+    ahead: sim.ahead,
     visited: [...new Set([...sim.visited, ...r.events.filter((e) => e.kind === 'node' && e.nodeId).map((e) => e.nodeId!)])],
   };
 }
@@ -76,7 +80,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
 /** A pessoa escreveu, comentou ou tocou em um botão. */
 export async function simSay(flow: FlowGraph, sim: SimState, said: { text: string; payload?: string; kind?: FlowInbound['kind'] }, names: SimNames): Promise<SimState> {
   const kind = said.kind ?? 'message';
-  const at = new Date().toISOString();
+  const at = new Date(Date.now() + sim.ahead).toISOString();
   const event: FlowInbound = {
     eventId: null, kind, accountId: sim.person.accountId, conversationId: 'teste', platform: sim.person.platform,
     username: null, name: null, phone: null, text: said.text, payload: said.payload ?? null, at,
@@ -87,17 +91,27 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
     person: kind === 'message' ? { ...sim.person, lastInboundAt: at } : sim.person,
     lines: [...sim.lines, { from: kind === 'message' ? 'person' : 'comment', text: said.text }],
   };
+  const note = (text: string): SimState => ({ ...next, lines: [...next.lines, { from: 'note', text }] });
+  // As mesmas regras do envio de verdade: PARAR, VOLTAR e a pausa quando a equipe assume.
+  const word = kind === 'message' ? plain(said.text) : '';
+  if (STOP_WORDS.has(word)) {
+    const lines: SimLine[] = sim.person.optedOut ? next.lines : [...next.lines, { from: 'robot', message: { text: STOP_REPLY } }];
+    return { ...next, wait: null, lines, person: { ...next.person, optedOut: true } };
+  }
+  if (sim.person.optedOut && BACK_WORDS.has(word)) return { ...note('A pessoa volta a receber mensagens automáticas.'), person: { ...next.person, optedOut: false } };
+  if (sim.person.optedOut) return note('A pessoa pediu para sair: o robô não responde até ela escrever VOLTAR.');
+  if (sim.person.paused) return note('A conversa está com a equipe: o robô não responde.');
   const base = { mensagem: said.text, ...(kind === 'message' ? {} : { comentario_id: 'teste', post_id: 'teste', comentario: said.text }) };
   const entry = findEntry([flow], event, first);
   if (sim.wait && kind === 'message' && entry?.handle === undefined) {
     const back = resumeFrom(flow, sim.wait, { text: said.text });
-    if (!back) return { ...next, lines: [...next.lines, { from: 'note', text: 'O fluxo continua esperando.' }] };
-    return walk(flow, next, back.start, { ...sim.vars, ...base }, names);
+    if (back) return walk(flow, next, back.start, { ...sim.vars, ...base }, names);
+    if (!entry || !startsByWord(entry)) return note('O fluxo continua esperando.');
   }
-  if (!entry) return { ...next, lines: [...next.lines, { from: 'note', text: 'Isso não começa este fluxo.' }] };
+  if (!entry) return note('Isso não começa este fluxo.');
   const tapped = entry.handle !== undefined;
   const start = nextNode(flow, entry.nodeId, entry.handle);
-  if (tapped && !start) return { ...next, lines: [...next.lines, { from: 'note', text: 'Este botão não leva a nenhum bloco.' }] };
+  if (tapped && !start) return note('Este botão não leva a nenhum bloco.');
   return walk(flow, { ...next, visited: [...next.visited, entry.nodeId] }, start, tapped ? { ...sim.vars, ...base } : base, names);
 }
 
@@ -106,7 +120,8 @@ export async function simWait(flow: FlowGraph, sim: SimState, names: SimNames): 
   const back = sim.wait && resumeFrom(flow, sim.wait, null);
   if (!back) return sim;
   const text = back.timedOut ? 'O prazo passou sem resposta.' : 'O tempo passou.';
-  return walk(flow, { ...sim, lines: [...sim.lines, { from: 'note', text }] }, back.start, sim.vars, names);
+  const ahead = sim.ahead + Math.max(0, Date.parse(sim.wait!.wakeAt ?? '') - (Date.now() + sim.ahead) || 0);
+  return walk(flow, { ...sim, ahead, lines: [...sim.lines, { from: 'note', text }] }, back.start, sim.vars, names);
 }
 
 /** Campos que os textos podem usar: os de sempre e os que este fluxo guarda. */

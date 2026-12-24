@@ -66,6 +66,8 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
       options: [{ id: 'quero', title: 'Quero sim' }],
     }, 'opt:quero');
     add('question', { label: 'Pede o WhatsApp', messages: [{ text: 'Qual é o seu WhatsApp com DDD? Exemplo: 11 90000-0000' }] });
+    // Quem escreve em vez de tocar no botão também recebe a pergunta.
+    edges = connect(edges, nodes[1].id, nodes[2].id);
     const save = add('setField', { label: 'Telefone', field: 'telefone', fieldLabel: 'Telefone', fieldType: 'phone' });
     ending({ phoneField: 'telefone' });
     add('message', { label: 'Confirmação', messages: [{ text: 'Pronto! Recebemos o seu contato e a equipe vai chamar você.' }] });

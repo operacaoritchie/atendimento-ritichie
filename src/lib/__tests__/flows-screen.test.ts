@@ -60,6 +60,26 @@ describe('testar sem enviar', () => {
     expect(s.lines).toContainEqual({ from: 'note', text: 'Criaria o card em Curso › Novo lead (Pessoa Teste, 11900000000)' });
     expect(s.visited).toHaveLength(f.nodes.length);
   });
+  it('quem escreve em vez de tocar no botão segue em frente', async () => {
+    const f = graph(input());
+    for (const said of ['sim', 'quanto custa?']) {
+      const s = await simSay(f, await simSay(f, startSim('instagram', 'IG'), { text: 'curso', kind: 'comment' }, names), { text: said }, names);
+      expect(s.lines.at(-1), said).toMatchObject({ message: { text: expect.stringContaining('WhatsApp com DDD') } });
+    }
+  });
+  it('PARAR, VOLTAR e a equipe assumindo valem como no envio de verdade', async () => {
+    const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
+    const team = newBlock('handoff', { x: 0, y: 0 });
+    f.nodes.push(team);
+    f.edges = connect(f.edges, f.nodes[0].id, team.id);
+    const said = async (s: Awaited<ReturnType<typeof simSay>>, text: string) => simSay(f, s, { text }, names);
+    const paused = await said(await said(startSim('instagram', 'IG'), 'curso'), 'curso');
+    expect(paused.lines.at(-1)).toEqual({ from: 'note', text: 'A conversa está com a equipe: o robô não responde.' });
+    const out = await said(startSim('instagram', 'IG'), 'Parar');
+    expect(out.lines.at(-1)).toMatchObject({ from: 'robot' });
+    expect((await said(out, 'curso')).lines.at(-1)).toMatchObject({ text: expect.stringContaining('VOLTAR') });
+    expect((await said(await said(out, 'voltar'), 'curso')).person.paused).toBe(true);
+  });
   it('avisa quando a palavra não começa o fluxo e deixa pular a espera', async () => {
     const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
     const wait = newBlock('delay', { x: 0, y: 0 }, { amount: 2, unit: 'hours' });
@@ -70,6 +90,21 @@ describe('testar sem enviar', () => {
     const waiting = await simSay(f, no, { text: 'curso' }, names);
     expect(waiting.lines.at(-1)).toEqual({ from: 'note', text: 'Espera 2 horas.' });
     expect((await simWait(f, waiting, names)).lines.at(-1)).toEqual({ from: 'note', text: 'Fim do fluxo.' });
+  });
+});
+
+describe('relógio do teste', () => {
+  const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
+  const wait = newBlock('delay', { x: 0, y: 0 }, { amount: 1, unit: 'days' });
+  const late = newBlock('message', { x: 0, y: 0 }, { messages: [{ text: 'Voltei' }] });
+  f.nodes.push(wait, late);
+  f.edges = connect(connect(f.edges, f.nodes[0].id, wait.id), wait.id, late.id);
+  it('depois de 24 horas a mensagem não sai; antes, sai', async () => {
+    const s = await simSay(f, startSim('instagram', 'IG'), { text: 'curso' }, names);
+    expect((await simWait(f, s, names)).lines).toContainEqual({ from: 'note', text: expect.stringContaining('passaram 24 horas') });
+    wait.data = { amount: 2, unit: 'hours' };
+    const near = await simSay(f, startSim('instagram', 'IG'), { text: 'curso' }, names);
+    expect((await simWait(f, near, names)).lines).toContainEqual({ from: 'robot', message: { text: 'Voltei' } });
   });
 });
 

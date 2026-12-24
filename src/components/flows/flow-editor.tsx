@@ -14,7 +14,8 @@ import { TestPanel } from '@/components/flows/test-panel';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
-import { FlowConflict, loadLiveVersion, saveFlowDraft, useFlowActions, useFlowStats, type FlowContext, type FlowDraft } from '@/hooks/useFlows';
+import { loadFlowDraft, loadLiveVersion, saveFlowDraft, useFlowActions, useFlowStats, type FlowContext, type FlowDraft } from '@/hooks/useFlows';
+import { Autosave, signature, type SaveState } from '@/lib/flows/autosave';
 import { BLOCK_COLOR, BLOCK_W, cleanEdges, connect, DRAG_TYPE, freeSpot, lastInLine, MORE_BLOCKS, newBlock, PALETTE } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from '@/lib/flows/types';
 import { outputsOf, validateFlow, type FlowIssue } from '@/lib/flows/validate';
@@ -27,7 +28,6 @@ interface Drawing {
   nodes: FlowNode[];
   edges: FlowEdge[];
 }
-type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 const SAVE_LABEL: Record<SaveState, string> = {
   saved: 'Salvo',
   dirty: 'Salvando…',
@@ -94,69 +94,46 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
   const [publishing, setPublishing] = useState(false);
   const [live, setLive] = useState(draft.live_version);
   const [save, setSave] = useState<SaveState>('saved');
-  // O que está no ar é igual ao desenho? O servidor sabe ao abrir; depois, qualquer mudança conta.
-  const [changed, setChanged] = useState(() => ctx.flows.find((f) => f.id === draft.id)?.dirty ?? false);
+
+  /** O desenho como vai para o banco. */
+  const pack = useCallback((d: Drawing): Drawing => ({ name: d.name.trim() || draft.name, nodes: d.nodes, edges: cleanEdges(d.nodes, d.edges) }), [draft.name]);
+  // O que está no ar, para saber se falta publicar. Null: há mudança, e ainda não carregamos a versão que está no ar.
+  const [liveSign, setLiveSign] = useState(() => (ctx.flows.find((f) => f.id === draft.id)?.dirty ? null : signature(pack(doc))));
+  const changed = useMemo(() => liveSign === null || signature(pack(doc)) !== liveSign, [doc, liveSign, pack]);
 
   // ── Salvar sozinho ──
   const docRef = useRef(doc);
-  const savedRef = useRef(doc);
-  const revision = useRef(draft.updated_at);
-  const running = useRef<Promise<boolean> | null>(null);
-  const stuck = useRef(false);
+  const [auto] = useState(
+    () =>
+      new Autosave<Drawing>({
+        doc,
+        revision: draft.updated_at,
+        save: (d, revision) => saveFlowDraft({ id: draft.id, ...pack(d), updated_at: revision }),
+        load: async () => {
+          const now = await loadFlowDraft(draft.id);
+          return now && { doc: { name: now.name, nodes: now.nodes, edges: now.edges }, revision: now.updated_at };
+        },
+        same: (stored, d) => signature(stored) === signature(pack(d)),
+        onState: setSave,
+      }),
+  );
   useEffect(() => {
     docRef.current = doc;
-  }, [doc]);
-
-  /** Grava o que falta. Um envio de cada vez; o que mudar no meio vai no próximo. */
-  const flush = useCallback(async (): Promise<boolean> => {
-    if (stuck.current) return false;
-    if (running.current) await running.current;
-    if (docRef.current === savedRef.current) return true;
-    const job = (async () => {
-      const now = docRef.current;
-      setSave('saving');
-      try {
-        revision.current = await saveFlowDraft({ id: draft.id, name: now.name.trim() || draft.name, nodes: now.nodes, edges: now.edges, updated_at: revision.current });
-        savedRef.current = now;
-        setSave(docRef.current === now ? 'saved' : 'dirty');
-        return true;
-      } catch (err) {
-        stuck.current = err instanceof FlowConflict;
-        setSave(stuck.current ? 'conflict' : 'error');
-        return false;
-      }
-    })();
-    running.current = job;
-    const ok = await job;
-    running.current = null;
-    return ok;
-  }, [draft.id, draft.name]);
-
-  useEffect(() => {
-    if (doc === savedRef.current || stuck.current) return;
-    setSave('dirty');
-    setChanged(true);
-    const timer = setTimeout(() => void flush(), 900);
-    return () => clearTimeout(timer);
-  }, [doc, flush]);
-  useEffect(() => {
-    if (save !== 'error') return;
-    const timer = setTimeout(() => void flush(), 5000);
-    return () => clearTimeout(timer);
-  }, [save, flush]);
+    auto.set(doc);
+  }, [doc, auto]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (docRef.current !== savedRef.current) e.preventDefault();
+      if (auto.dirty) e.preventDefault();
     };
-    const hide = () => document.visibilityState === 'hidden' && void flush();
+    const hide = () => document.visibilityState === 'hidden' && void auto.flush();
     window.addEventListener('beforeunload', warn);
     document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('visibilitychange', hide);
-      void flush();
+      void auto.flush();
     };
-  }, [flush]);
+  }, [auto]);
 
   // ── Mudanças no desenho ──
   const lastEdit = useRef({ key: '', at: 0 });
@@ -229,11 +206,12 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
   const people = live ? (stats.data?.nodes ?? null) : null;
 
   async function publish() {
-    if (!(await flush())) return toast.error('O fluxo não foi salvo. Tente de novo.');
+    const sent = signature(pack(docRef.current));
+    if (!(await auto.flush())) return toast.error('O fluxo não foi salvo. Tente de novo.');
     try {
-      const version = await actions.publish.mutateAsync({ id: draft.id, updated_at: revision.current });
+      const version = await actions.publish.mutateAsync({ id: draft.id, updated_at: auto.revision });
       setLive(version);
-      setChanged(docRef.current !== savedRef.current);
+      setLiveSign(sent);
       setPublishing(false);
       toast.success('Fluxo no ar');
     } catch {
@@ -254,11 +232,12 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
     const version = await loadLiveVersion(draft.id, live).catch(() => null);
     if (!version) return toast.error('Não foi possível abrir a versão que está no ar.');
     change(() => version);
+    setLiveSign(signature(pack(version)));
     setUndos((n) => n + 1);
     setSelected(null);
   }
   async function duplicate() {
-    if (!(await flush())) return;
+    if (!(await auto.flush())) return;
     const id = await actions.duplicate.mutateAsync(draft.id).catch(() => null);
     if (id) router.push(`/flows/${id}`);
   }
@@ -267,7 +246,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
     if (!ok) return;
     const done = await actions.remove.mutateAsync(draft.id).then(() => true, () => false);
     if (!done) return;
-    savedRef.current = docRef.current; // nada mais a salvar
+    auto.stop();
     router.push('/flows');
   }
 

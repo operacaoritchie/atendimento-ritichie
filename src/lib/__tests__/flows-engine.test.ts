@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fieldSlug, parseField } from '@/lib/flows/fields';
 import { findEntry, keywordHit, optionPayload } from '@/lib/flows/match';
-import { resumeFrom, runFlow, type FlowDeps } from '@/lib/flows/run';
+import { chosenOption, resumeFrom, runFlow, type FlowDeps } from '@/lib/flows/run';
 import type { FlowEdge, FlowGraph, FlowInbound, FlowNode, FlowNodeData, FlowPerson, NodeType } from '@/lib/flows/types';
 import { validateFlow } from '@/lib/flows/validate';
 
@@ -204,11 +204,46 @@ describe('outros blocos', () => {
   });
 });
 
+describe('botão respondido por escrito', () => {
+  const pick = (titles: string[], said: string) => {
+    const id = chosenOption({ options: titles.map((title, i) => ({ id: String(i), title })) }, said);
+    return id === null ? null : titles[Number(id)];
+  };
+  it('entende parte do nome e o nome no meio da frase', () => {
+    for (const said of ['sim', 'Quero', 'SIM!', 'quero sim, por favor', '1']) expect(pick(['Quero sim', 'Agora não'], said), said).toBe('Quero sim');
+    for (const said of ['não', 'agora não, obrigado']) expect(pick(['Quero sim', 'Agora não'], said), said).toBe('Agora não');
+  });
+  it('na dúvida não escolhe', () => {
+    expect(pick(['Quero saber', 'Quero agendar'], 'quero')).toBeNull();
+    expect(pick(['Quero'], 'não quero')).toBeNull();
+    expect(pick(['Quero sim'], 'quanto custa?')).toBeNull();
+    expect(pick(['Quero sim'], '👍')).toBeNull();
+  });
+});
+
 describe('conferência antes de publicar', () => {
   const known = { stageIds: new Set(['S']), tagIds: new Set(['T1']), liveFlows: [], accounts: [{ id: 'IG', platform: 'instagram' }, { id: 'WA', platform: 'whatsapp' }] };
   const check = (nodes: FlowNode[], edges: string[], k = known) => validateFlow(nodes, edges.map(e), k, F);
   const errors = (l: ReturnType<typeof check>) => l.filter((i) => i.level === 'error').map((i) => i.message);
-  it('o fluxo do curso passa sem erro', () => expect(check(curso.nodes, curso.edges.map((x) => x.id))).toEqual([]));
+  it('segunda mensagem sem resposta no meio: avisa que não sai para quem só comentou', () => {
+    const list = check(curso.nodes, curso.edges.map((x) => x.id));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ level: 'warning', nodeId: 'late' });
+  });
+  it('botão sem destino e resposta escrita sem saída viram aviso', () => {
+    const nodes = [n('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'oi', match: 'exact' }] }), n('m', 'message', { ...msg('Escolha'), options: [{ id: 'a', title: 'Sim' }, { id: 'b', title: 'Não' }] }), n('x', 'message', msg('x'))];
+    expect(check(nodes, ['t>m', 'm>x>opt:a']).map((i) => i.message)).toEqual([expect.stringContaining('“Não” não leva'), expect.stringContaining('fica sem resposta')]);
+    expect(check(nodes, ['t>m', 'm>x>opt:a', 'm>x>opt:b', 'm>x'])).toEqual([]);
+  });
+  it('condição sem valor não passa', () => {
+    const c = (op: 'contains' | 'exists') => check([n('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'oi', match: 'exact' }] }), n('c', 'condition', { conditions: [{ field: 'message', op, value: ' ' }] })], ['t>c']);
+    expect(errors(c('contains'))).toEqual(['“Condição” tem uma regra sem valor.']);
+    expect(c('exists')).toEqual([]);
+  });
+  it('espera de um dia ou mais avisa da janela de 24 horas', () => {
+    const nodes = [n('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'oi', match: 'exact' }] }), n('d', 'delay', { amount: 1, unit: 'days' })];
+    expect(check(nodes, ['t>d'])[0].message).toContain('24 horas');
+  });
   it('aponta o que falta, com o bloco', () => {
     const list = check([n('t', 'trigger', { trigger: 'keyword' }), n('m', 'message'), n('l', 'lead'), n('solto', 'message', msg('x'))], ['t>m', 'm>l']);
     expect(errors(list)).toEqual(['Escreva a palavra que começa o fluxo.', '“Mensagem” está sem texto.', 'Escolha o funil e a etapa do lead.']);

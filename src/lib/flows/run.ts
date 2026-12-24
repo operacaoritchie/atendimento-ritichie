@@ -97,12 +97,26 @@ function holds(c: FlowCondition, all: Record<string, string>, person: FlowPerson
   }
 }
 
-/** Botão que a pessoa escolheu, tocando ou escrevendo o título ou o número dele. */
+const wordsOf = (text: string) => plain(text).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Botão que a pessoa escolheu, tocando ou escrevendo: o título, o número, parte do título ("sim" para "Quero sim")
+ * ou o título no meio da frase. Na dúvida entre dois botões, nenhum.
+ */
 export function chosenOption(data: FlowNodeData, text: string): string | null {
   const said = plain(text);
   const taps = (data.options ?? []).filter((o) => !o.url);
-  const hit = taps.find((o) => plain(o.title) === said) ?? (/^\d{1,2}$/.test(said) ? taps[Number(said) - 1] : undefined);
-  return hit?.id ?? null;
+  const exact = taps.find((o) => plain(o.title) === said) ?? (/^\d{1,2}$/.test(said) ? taps[Number(said) - 1] : undefined);
+  if (exact) return exact.id;
+  const mine = wordsOf(text);
+  if (!mine.length) return null;
+  const close = taps.filter((o) => {
+    const title = wordsOf(o.title);
+    // "não quero" não é "Quero".
+    if (!title.length || mine.includes('nao') !== title.includes('nao')) return false;
+    return mine.every((w) => title.includes(w)) || title.every((w) => mine.includes(w));
+  });
+  return close.length === 1 ? close[0].id : null;
 }
 
 /** O bloco de mensagem espera a escolha quando algum botão dele leva a outro bloco. */

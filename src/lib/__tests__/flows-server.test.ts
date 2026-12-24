@@ -66,6 +66,15 @@ describe('mensagem que chega', () => {
     expect(d.calls.find((c) => c.name === 'flow_make_lead')?.args.p_data).toMatchObject({ flowId: F, stageId: 'S', phone: '+5511900000000', tagIds: ['T'] });
     expect(d.committed()[0]).toMatchObject({ fields: { telefone: '11900000000' }, session: { id: 'S1', version: 2, status: 'done' } });
   });
+  it('parada em um botão, a palavra de um fluxo começa de novo; outro texto continua esperando', async () => {
+    const menu = flow({
+      id: G, nodes: [node('t', 'trigger'), node('m', 'message', { messages: [{ text: 'Escolha' }], options: [{ id: 'a', title: 'Agendar' }] }), node('x', 'message', { messages: [{ text: 'ok' }] })],
+      edges: [link('t', 'm'), link('m', 'x', 'opt:a')],
+    });
+    const session = { id: 'S1', nodeId: 'm', waiting: 'reply', vars: {}, flow: menu };
+    expect(await handleInbound(db([ok({ session })]).client, 'tk', event({ text: 'quero o curso' }))).toBe('started');
+    expect(await handleInbound(db([ok({ session })]).client, 'tk', event({ text: 'bom dia' }))).toBe('still_waiting');
+  });
   it('robô pausado ou pessoa que saiu: não envia nada, mas solta a pessoa', async () => {
     for (const p of [person({ paused: true }), person({ optedOut: true })]) {
       const d = db([ok({ person: p })]);

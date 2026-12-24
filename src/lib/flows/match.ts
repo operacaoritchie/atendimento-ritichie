@@ -58,6 +58,12 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
   return null;
 }
 
+/** Começou por uma palavra escrita (e não por "primeira" ou "qualquer mensagem"). */
+export const startsByWord = (e: FlowEntry): boolean => {
+  const node = e.flow.nodes.find((n) => n.id === e.nodeId);
+  return node?.type === 'trigger' && (node.data.trigger ?? 'keyword') === 'keyword';
+};
+
 /** Próximo bloco. A saída normal é a que não é de botão, prazo nem erro. */
 export function nextNode(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string, handle?: string): FlowNode | null {
   const edge = flow.edges.find((e: FlowEdge) => {

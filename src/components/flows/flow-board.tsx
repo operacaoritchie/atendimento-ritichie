@@ -268,6 +268,14 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
         }}
         onNodeDragStart={onMoveStart}
         onConnect={(c) => onConnect(c.source, c.target, c.sourceHandle)}
+        onConnectEnd={(e, c) => {
+          // Soltou em cima do bloco, longe da borda: vale como ligação do mesmo jeito.
+          if (c.isValid || !c.fromHandle || c.fromHandle.type !== 'source' || !c.fromNode) return;
+          const p = 'changedTouches' in e ? e.changedTouches[0] : e;
+          const id = document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+          const node = nodes.find((n) => n.id === id);
+          if (node && node.id !== c.fromNode.id && node.type !== 'trigger') onConnect(c.fromNode.id, node.id, c.fromHandle.id ?? null);
+        }}
         isValidConnection={(c) => c.source !== c.target && nodes.find((n) => n.id === c.target)?.type !== 'trigger'}
         connectionRadius={60}
         connectionLineStyle={{ stroke: 'var(--flow-gold)', strokeWidth: 2 }}
