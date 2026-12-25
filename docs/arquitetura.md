@@ -44,7 +44,7 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 | `usage/sync` | Preenche o livro-caixa de mensagens do mês |
 | `push/config`, `subscribe`, `unsubscribe`, `test` | Notificações neste aparelho |
 | `webhooks/zernio` | Recebe mensagens e comentários da Zernio: grava o lead do WhatsApp, dispara o push e, depois de responder, passa pelos fluxos. Sem sessão: confere a assinatura |
-| `webhooks/flows-tick` | Relógio dos fluxos, chamado a cada minuto. Sem sessão: confere o segredo `FLOWS_TICK_SECRET` |
+| `webhooks/flows-tick` | Relógio dos fluxos, chamado a cada minuto. Sem sessão: confere com o banco o segredo guardado no Vault |
 | `mcp` | Servidor MCP (consulta, alteração e envio de mensagem, conforme as chaves do painel). Sem cookie de sessão: confere o token OAuth do Supabase Auth. Veja [`mcp.md`](mcp.md) |
 
 As chamadas à Zernio têm tempo limite de 30 s até a resposta começar (120 s em envio de arquivo). Passado o prazo, a rota devolve 504 em JSON (`upstream_timeout`). As três sincronizações têm `maxDuration` de 120 s.
@@ -131,7 +131,7 @@ Limites conhecidos:
    - Gere o par VAPID com `npx web-push generate-vapid-keys` e preencha as três variáveis `VAPID_*`.
    - Escolha um valor para `PUSH_WEBHOOK_TOKEN` e grave o hash SHA-256 dele (em hexadecimal) na única linha de `private.push_webhook_secret`.
    - Registre na Zernio um webhook para o evento de mensagem recebida, apontando para `https://SEU-DOMINIO/api/webhooks/zernio`, e coloque o segredo dele em `ZERNIO_WEBHOOK_SECRET`.
-6. **Fluxos (opcional):** usa o passo 5. No webhook da Zernio, marque também o evento de comentário recebido. Para os blocos com espera, preencha `FLOWS_TICK_SECRET` e agende no Supabase (`pg_cron` + `pg_net`) um `POST` por minuto para `/api/webhooks/flows-tick`, com o cabeçalho `Authorization: Bearer <segredo>`.
+6. **Fluxos (opcional):** usa o passo 5. No webhook da Zernio, marque também o evento de comentário recebido. Para os blocos com espera, guarde um segredo aleatório no Vault do Supabase com o nome `flows_tick_secret` e agende (`pg_cron` + `pg_net`) um `POST` por minuto para `/api/webhooks/flows-tick`, com o cabeçalho `Authorization: Bearer <segredo>` lido do Vault.
 7. **Deploy:** qualquer hospedagem de Next.js serve. Na Vercel, cada push em `main` vira deploy. Depois de trocar uma variável, faça um deploy novo a partir do Git.
 
 ## Limites gerais

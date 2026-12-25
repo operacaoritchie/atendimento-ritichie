@@ -156,7 +156,7 @@ describe('rota nova não nasce sem proteção', () => {
     'getAccess(',
     'auth.getUser(',
     'verifyZernioSignature(',
-    'secretMatches(',
+    'tickAllowed(',
   ];
 
   const files = routeFiles(API_DIR).map((f) => ({ rel: relative(API_DIR, f).split('\\').join('/'), text: readFileSync(f, 'utf8') }));
@@ -242,8 +242,8 @@ describe('rota nova não nasce sem proteção', () => {
     expect(media!.text.indexOf('if (!topic) return')).toBeLessThan(media!.text.indexOf('return upgradeWebSocket('));
     // Relógio dos fluxos: o segredo é conferido antes de rodar qualquer coisa.
     const tick = files.find((f) => f.rel === 'webhooks/flows-tick/route.ts')!;
-    expect(tick.text.indexOf('if (!secretMatches(')).toBeGreaterThan(0);
-    expect(tick.text.indexOf('if (!secretMatches(')).toBeLessThan(tick.text.indexOf('await runDue('));
+    expect(tick.text.indexOf('if (!(await tickAllowed(')).toBeGreaterThan(0);
+    expect(tick.text.indexOf('if (!(await tickAllowed(')).toBeLessThan(tick.text.indexOf('await runDue('));
     const publicRoutes = files.filter((f) => f.rel.startsWith('webhooks/'));
     expect(publicRoutes.map((f) => f.rel).sort()).toEqual(['webhooks/call-media/route.ts', 'webhooks/flows-tick/route.ts', 'webhooks/zernio/route.ts']);
   });
