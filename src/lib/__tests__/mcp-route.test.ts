@@ -102,6 +102,29 @@ beforeEach(() => {
   state.usedTokens = [];
 });
 
+describe('/api/mcp: escuta de mudanças', () => {
+  // Sem isto o Claude deixa um pedido aberto até o corte de 60 s e abre outro em seguida, o dia inteiro.
+  it('não promete avisar mudança de ferramentas, e a escuta fecha na hora', async () => {
+    const V = '2026-07-28';
+    const { POST } = await import('@/app/api/mcp/route');
+    const modern = async (method: string, params: Record<string, unknown>) => {
+      const res = await POST(
+        new Request('https://crm.test/api/mcp', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer token-bom', 'mcp-protocol-version': V, 'mcp-method': method },
+          body: JSON.stringify({
+            jsonrpc: '2.0', id: 1, method,
+            params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': V, 'io.modelcontextprotocol/clientInfo': { name: 't', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} } },
+          }),
+        }),
+      );
+      return Promise.race([res.text(), new Promise<string>((r) => setTimeout(() => r('ABERTA'), 1500))]);
+    };
+    expect(JSON.parse(await modern('server/discover', {})).result.capabilities.tools).toEqual({ listChanged: false });
+    expect(await modern('subscriptions/listen', { notifications: { toolsListChanged: true } })).not.toBe('ABERTA');
+  });
+});
+
 describe('/api/mcp: login', () => {
   it('sem token responde 401 e aponta a descoberta OAuth', async () => {
     const res = await rpc('tools/list', {});

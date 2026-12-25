@@ -14,6 +14,9 @@ export const maxDuration = 60;
 const handler = createMcpHandler((server) => registerZerncrmTools(server), {
   serverInfo: MCP_SERVER_INFO,
   instructions: MCP_INSTRUCTIONS,
+  // As ferramentas só mudam com um deploy. Sem este aviso o cliente deixa uma escuta aberta até o corte de 60 s
+  // e abre outra em seguida, o dia inteiro.
+  capabilities: { tools: { listChanged: false } },
 });
 
 const authed = withMcpAuth(handler, verifyMcpToken, {
