@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api-client';
 import { canSend, seesAllLeads } from '@/lib/crm-access';
@@ -23,6 +23,7 @@ import type { DateType } from '@/lib/date-types';
 import type { Goal, GoalKind, GoalProgressData } from '@/lib/goals';
 import { instagramLeadRow } from '@/lib/instagram-lead';
 import type { LeadConversationLink } from '@/lib/lead-conversations';
+import { LeadSnapshot } from '@/lib/lead-snapshot';
 import { phoneKey } from '@/lib/meta-capi';
 import { createClient } from '@/lib/supabase/client';
 import type { Conversation } from '@/lib/types';
@@ -80,30 +81,50 @@ export function usePipelines() {
   });
 }
 
-export function useLeads() {
-  return useQuery({
-    queryKey: crmKeys.leads,
-    refetchInterval: LEADS_REFRESH_MS,
-    queryFn: async (): Promise<Lead[]> => {
-      const supabase = createClient();
+const PAGE = 1000;
+const asLeads = (data: unknown): Lead[] =>
+  ((data ?? []) as Lead[]).map((l) => ({ ...l, deal_value: l.deal_value === null ? null : Number(l.deal_value) }));
+
+/** Uma lista guardada por aba: baixa inteira uma vez e depois só o que mudou. */
+const snapshots = new WeakMap<QueryClient, LeadSnapshot>();
+function leadSnapshot(client: QueryClient): LeadSnapshot {
+  const have = snapshots.get(client);
+  if (have) return have;
+  const made = new LeadSnapshot({
+    async full() {
       const all: Lead[] = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await supabase
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await createClient()
           .from('leads')
           .select('*')
           .order('last_message_at', { ascending: false, nullsFirst: false })
-          .range(from, from + 999);
+          .range(from, from + PAGE - 1);
         fail(error);
-        all.push(
-          ...((data ?? []) as Lead[]).map((l) => ({
-            ...l,
-            deal_value: l.deal_value === null ? null : Number(l.deal_value),
-          })),
-        );
-        if (!data || data.length < 1000) break;
+        all.push(...asLeads(data));
+        if (!data || data.length < PAGE) return all;
       }
-      return all;
     },
+    async since(iso) {
+      const { data, error } = await createClient().from('leads').select('*').gte('updated_at', iso).limit(PAGE);
+      fail(error);
+      return (data?.length ?? 0) < PAGE ? asLeads(data) : null;
+    },
+    async total() {
+      const { count, error } = await createClient().from('leads').select('id', { count: 'exact', head: true });
+      fail(error);
+      return count ?? 0;
+    },
+  });
+  snapshots.set(client, made);
+  return made;
+}
+
+export function useLeads() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: crmKeys.leads,
+    refetchInterval: LEADS_REFRESH_MS,
+    queryFn: () => leadSnapshot(queryClient).load(),
   });
 }
 

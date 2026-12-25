@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Member = Record<string, unknown> | null;
 
 const state = {
+  /** Quem o token diz que é, e quem o servidor de login confirma. Desconectado: o token vale, a sessão não. */
   user: { id: 'u1' } as { id: string } | null,
+  loggedOut: false,
   member: null as Member,
   leadRows: [] as { id?: string; conversation_id?: string }[],
   linkRows: [] as { conversation_id: string }[],
@@ -15,7 +17,10 @@ const state = {
 
 function fakeDb() {
   return {
-    auth: { getUser: async () => ({ data: { user: state.user } }) },
+    auth: {
+      getClaims: async () => ({ data: state.user ? { claims: { sub: state.user.id } } : null }),
+      getUser: async () => ({ data: { user: state.loggedOut ? null : state.user } }),
+    },
     from(table: string) {
       const chain = {
         select: () => chain,
@@ -61,6 +66,7 @@ function req(url = 'https://x.test/api/a', init?: RequestInit) {
 
 beforeEach(() => {
   state.user = { id: 'u1' };
+  state.loggedOut = false;
   state.member = { ...base };
   state.leadRows = [];
   state.accounts = [
@@ -76,6 +82,11 @@ describe('getAccess', () => {
     const r = await getAccess();
     expect(r).toBeInstanceOf(Response);
     expect((r as Response).status).toBe(401);
+  });
+
+  it('desconectado pelo servidor, mesmo com o token ainda no prazo, responde 401', async () => {
+    state.loggedOut = true;
+    expect(((await getAccess()) as Response).status).toBe(401);
   });
 
   it('logado mas fora da equipe responde 403', async () => {

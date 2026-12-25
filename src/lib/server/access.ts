@@ -17,9 +17,16 @@ function deny(status: number, error: string): Response {
 /** Quem está chamando a rota (sessão do Supabase) e a linha dele na equipe. Só pessoas aprovadas passam. */
 export async function getAccess(): Promise<Access | Response> {
   const db = await createClient();
-  const { data: userData } = await db.auth.getUser();
-  if (!userData.user) return deny(401, 'Sessão expirada. Entre de novo.');
-  const { data } = await db.from('team_members').select('*').eq('user_id', userData.user.id).maybeSingle();
+  // O id sai do token, conferido aqui mesmo. Com ele, a sessão e a linha da equipe são lidas ao mesmo tempo,
+  // e não uma depois da outra. A sessão continua sendo conferida: quem foi desconectado não passa.
+  const { data: token } = await db.auth.getClaims();
+  const id = token?.claims?.sub;
+  if (!id) return deny(401, 'Sessão expirada. Entre de novo.');
+  const [{ data: userData }, { data }] = await Promise.all([
+    db.auth.getUser(),
+    db.from('team_members').select('*').eq('user_id', id).maybeSingle(),
+  ]);
+  if (userData.user?.id !== id) return deny(401, 'Sessão expirada. Entre de novo.');
   const member = data as TeamMember | null;
   if (!member || !member.approved) return deny(403, 'Seu acesso ainda não foi aprovado.');
   return { db, member };
