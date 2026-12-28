@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BLOCK_W, blockHeight, blockSummary, blockTitle, cleanEdges, COL_GAP, connect, freeSpot, newBlock, newId, type Names } from '@/lib/flows/blocks';
 import { fieldSlug } from '@/lib/flows/fields';
 import { forChannel, LIST_BUTTON, WA_BUTTONS } from '@/lib/flows/message';
+import { channelsAt } from '@/lib/flows/moment';
 import type { OutMessage } from '@/lib/flows/run';
 import { MAX_PAUSE, MAX_RETRIES, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
@@ -30,10 +31,13 @@ export const blockData = z.strictObject({
     })
     .optional()
     .describe('message com via template: um dos modelos de opcoes_para_fluxos e de onde sai cada variável, na ordem (name, field com o código do campo, ou text fixo).'),
-  amount: z.number().min(0).max(100_000).optional().describe('delay: quanto esperar. question: prazo para responder (0 ou vazio: sem prazo).'),
+  amount: z.number().min(0).max(100_000).optional().describe('delay: quanto esperar. question: prazo para responder (0 ou vazio: sem prazo). whatsapp: quanto esperar a pessoa chegar, até 24 horas.'),
   unit: z.enum(['seconds', 'minutes', 'hours', 'days']).optional(),
   posts: z.array(z.strictObject({ id: text(60), caption: text(80).optional(), url: text(500).optional() })).max(50).optional().describe('trigger por comentário: só nestes posts (id em posts_do_instagram, de opcoes_para_fluxos). Sem isto, vale para todos os posts.'),
-  text: text(1000).optional().describe('commentReply: resposta pública no comentário.'),
+  text: text(1000).optional().describe('commentReply: resposta pública no comentário. whatsapp: mensagem que vai no Instagram com o botão, até 640 letras.'),
+  buttonText: text(20).optional().describe('whatsapp: nome do botão que abre o WhatsApp.'),
+  waNumber: text(30).optional().describe('whatsapp: número com DDD que recebe a pessoa. Precisa ser o WhatsApp conectado ao CRM.'),
+  waText: text(500).optional().describe('whatsapp: texto pronto que a pessoa manda. O código que a identifica entra sozinho no fim.'),
   moreTexts: z.array(text(1000)).max(2).optional().describe('commentReply: até 2 outras respostas; o robô sorteia uma para cada pessoa.'),
   logic: z.enum(['and', 'or']).optional().describe('condition: todas as regras ou qualquer uma.'),
   conditions: z.array(z.strictObject({ field: text(60), op: z.enum(['equals', 'notEquals', 'contains', 'exists', 'notExists', 'gt', 'lt']), value: text(500) })).max(10).optional().describe('condition: field é message, name, platform, tag (value é o id da etiqueta), follows (segue a conta no Instagram; op equals ou notEquals, value vazio) ou field:<código>. follows só dá resposta depois que a pessoa responde no Direct; antes disso vale como quem segue.'),
@@ -49,7 +53,7 @@ export const blockData = z.strictObject({
   ownerId: text(60).optional().describe('lead: id do responsável.'),
   tagIds: z.array(text(60)).max(20).optional().describe('lead: ids das etiquetas do card.'),
   nameField: text(40).optional().describe('lead: campo que guarda o nome.'),
-  phoneField: text(40).optional().describe('lead, ou message com via template: campo que guarda o telefone.'),
+  phoneField: text(40).optional().describe('lead, message com via template ou whatsapp: campo que guarda o telefone. No whatsapp, reconhece quem apagou o código.'),
   moveExisting: z.boolean().optional().describe('lead: mover quem já está no CRM para esta etapa.'),
   flowId: text(60).optional().describe('goTo: id do fluxo de destino.'),
 });
@@ -194,9 +198,9 @@ function looks(n: FlowNode, platform: FlowPlatform): string | null {
 
 /** O desenho em palavras: cada bloco com os dados completos e para onde vai cada saída. */
 export function describeFlow(flow: { nodes: FlowNode[]; edges: FlowEdge[] }, names: Names, accounts: { id: string; platform: string }[], people?: Record<string, number>) {
-  const channels = channelsOf(flow.nodes, accounts);
+  const channels = channelsAt(flow.nodes, flow.edges, (id) => accounts.find((a) => a.id === id)?.platform);
   return flow.nodes.map((n) => {
-    const shapes = channels.flatMap((c) => {
+    const shapes = [...(channels.get(n.id) ?? [])].flatMap((c) => {
       const s = looks(n, c);
       return s ? [`${c === 'whatsapp' ? 'WhatsApp' : 'Instagram'}: ${s}`] : [];
     });

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
@@ -31,6 +32,9 @@ const BUSY_TRIES = 25;
 const MEDIA_AT = 'pediu_texto_em';
 const MAX_JUMPS = 5;
 const FOLLOW_TIMEOUT_MS = 8_000;
+
+/** O código do botão vale isto; a confirmação pelo telefone também. */
+const DAY_MS = 24 * 3_600_000;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -163,6 +167,17 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
         throw err;
       });
     },
+    async openBridge({ nodeId, phone }) {
+      for (let i = 0; i < 3; i++) {
+        const code = newCode();
+        const { data, error } = await db.rpc('flow_bridge_open', {
+          p_token: token, p_person: person.id, p_data: { code, flowId: flow().id, version: flow().version, nodeId, phone },
+        });
+        if (error) break;
+        if (data === true) return code;
+      }
+      throw new Error('O código do WhatsApp não foi gravado. O botão não foi enviado.');
+    },
     async makeLead({ name, phone, answers, node }) {
       const { data, error } = await db.rpc('flow_make_lead', {
         p_token: token,
@@ -248,6 +263,46 @@ async function callTeam(db: SupabaseClient, token: string, person: FlowPerson, s
   await pushToTeam(db, token, teamCallPayload(person, said), person.platform).catch((err) => console.error('flows: aviso à equipe', err));
 }
 
+type Claim =
+  | { status: 'none' | 'closed' | 'mine' | 'busy' }
+  | { status: 'ok' | 'team'; nodeId: string; flow: FlowGraph; fields: Record<string, string>; tagIds: string[] };
+
+/** A pessoa chegou no WhatsApp: fecha a espera no Instagram. Se o Instagram dela está sendo atendido agora, espera a vez. */
+async function claimBridge(db: SupabaseClient, token: string, person: FlowPerson, by: { p_code: string } | { p_bridge: string }): Promise<Claim> {
+  for (let i = 0; i < BUSY_TRIES; i++) {
+    if (i) await wait(1000);
+    const { data, error } = await db.rpc('flow_bridge_claim', { p_token: token, p_person: person.id, ...by });
+    if (error) throw new Error(`flow_bridge_claim: ${error.message}`);
+    if ((data as Claim).status !== 'busy') return data as Claim;
+  }
+  return { status: 'closed' };
+}
+
+/** Continua o fluxo no WhatsApp, com as respostas do Instagram. Se a equipe já assumiu, só avisa que a pessoa chegou. */
+async function arrive(
+  db: SupabaseClient, token: string, person: FlowPerson, c: Extract<Claim, { nodeId: string }>, text: string, how: string, flows: FlowGraph[],
+): Promise<{ did: string; result: Record<string, unknown> }> {
+  const at = { flowId: c.flow.id, nodeId: c.nodeId };
+  const came: FlowEvent = { ...at, kind: 'choice', detail: how };
+  const kept = { fields: c.fields, tagIds: c.tagIds };
+  if (person.paused || person.optedOut) return { did: person.paused ? 'paused' : 'opted_out', result: { ...kept, events: [came] } };
+  if (c.status === 'team') {
+    const events: FlowEvent[] = [came, { ...at, kind: 'handoff', detail: 'Chegou no WhatsApp com a equipe já atendendo no Instagram.' }];
+    return { did: 'handoff', result: { ...kept, handoff: true, events, session: { status: 'done' } } };
+  }
+  const o = await runAll(db, token, { flow: c.flow, person: { ...person, ...kept }, vars: { mensagem: text }, start: nextNode(c.flow, c.nodeId), started: false }, flows);
+  o.events.unshift(came);
+  return { did: isQueued(o.last!) ? 'queued' : 'arrived', result: outcomeRow(o, null) };
+}
+
+/** Antes de o card do WhatsApp nascer: quem traz o código de alguém que já tem card entra nele. */
+export async function linkBridge(db: SupabaseClient, token: string, event: FlowInbound): Promise<void> {
+  const code = event.platform === 'whatsapp' && event.kind === 'message' ? readCode(event.text) : null;
+  if (!code) return;
+  const { error } = await db.rpc('flow_bridge_link', { p_token: token, p_account: event.accountId, p_conversation: event.conversationId, p_code: code });
+  if (error) console.error('flows: card do Instagram', error.message);
+}
+
 /** Uma mensagem ou um comentário que chegou. Devolve o que fez, para o registro. */
 export async function handleInbound(db: SupabaseClient, token: string, event: FlowInbound): Promise<string> {
   let begin: Begin = { status: 'busy' };
@@ -262,6 +317,8 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
 
   let result: Record<string, unknown> = {};
   let did = 'ignored';
+  /** Avisa a equipe sem parar o robô. */
+  let tellTeam = false;
   try {
     const said = event.kind === 'message' ? plain(event.text) : '';
     if (STOP_WORDS.has(said)) {
@@ -277,8 +334,35 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
       result = { optedOut: false };
       return (did = 'opted_in');
     }
+    const onWhatsapp = event.platform === 'whatsapp' && event.kind === 'message';
+    const code = onWhatsapp ? readCode(event.text) : null;
+    if (code) {
+      // O código vale mais que o fluxo em que ela estiver: foi ela quem tocou no botão.
+      const c = await claimBridge(db, token, person, { p_code: code });
+      if ('nodeId' in c) {
+        ({ did, result } = await arrive(db, token, person, c, event.text, 'Chegou pelo código', flows));
+        return did;
+      }
+      // Mandou de novo, ou o código não vale mais: a mensagem não responde pergunta nem começa outro fluxo.
+      if (c.status !== 'none') return (did = c.status === 'mine' ? 'still_waiting' : 'code_closed');
+    }
     // A atendente assumiu, ou a pessoa pediu para sair: o robô fica quieto.
     if (person.paused || person.optedOut) return (did = person.paused ? 'paused' : 'opted_out');
+
+    const asking = onWhatsapp ? session?.vars[ASKING] : undefined;
+    if (session && asking) {
+      const c: Claim = saidYes(event.text) ? await claimBridge(db, token, person, { p_bridge: asking }) : { status: 'closed' };
+      if ('nodeId' in c) {
+        ({ did, result } = await arrive(db, token, person, c, event.text, 'Chegou pelo telefone', flows));
+        return did;
+      }
+      // Não era ela, escreveu outra coisa ou o prazo venceu: nada do Instagram aparece aqui, e a equipe atende.
+      const { error } = await db.rpc('flow_bridge_refuse', { p_token: token, p_bridge: asking });
+      if (error) console.error('flows: telefone recusado', error.message);
+      const at = { flowId: session.flow.id, nodeId: session.nodeId };
+      result = { handoff: true, events: [{ ...at, kind: 'handoff', detail: 'Não confirmou que veio do Instagram.' }], session: { id: session.id, status: 'done' } };
+      return (did = 'handoff');
+    }
 
     const base: Record<string, string> = {
       mensagem: event.text,
@@ -286,6 +370,23 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
     };
     const entry = findEntry(flows, event, first);
     const tapped = entry?.handle !== undefined;
+    // Sem código e fora de qualquer fluxo: pode ser alguém que apagou o código e deixou este telefone no Instagram.
+    if (onWhatsapp && !session && !tapped && (!entry || !startsByWord(entry)) && flows.some((f) => f.nodes.some((n) => n.type === 'whatsapp'))) {
+      const { data, error } = await db.rpc('flow_bridge_find', { p_token: token, p_person: person.id });
+      if (error) console.error('flows: chegada pelo telefone', error.message);
+      const found = data as { id: string; nodeId: string; flow: FlowGraph } | null;
+      if (found) {
+        await insist(() => depsFor(db, token, person, () => found.flow).send(ASK));
+        result = {
+          events: [{ flowId: found.flow.id, nodeId: found.nodeId, kind: 'sent' }],
+          session: {
+            flowId: found.flow.id, version: found.flow.version, status: 'waiting', nodeId: found.nodeId, waiting: 'reply',
+            wakeAt: new Date(Date.now() + DAY_MS).toISOString(), vars: { [ASKING]: found.id },
+          },
+        };
+        return (did = 'asked_who');
+      }
+    }
     // Na live a pessoa repete a palavra várias vezes: quem já está neste fluxo não recebe tudo de novo.
     if (event.live && entry && session?.flow.id === entry.flow.id) return (did = 'still_waiting');
     // No meio de um fluxo, compartilhar um post ou marcar a conta em um story não responde a pergunta.
@@ -325,6 +426,12 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
       }
       // Parada em um botão ou em uma espera, a pessoa escreveu a palavra de um fluxo: começa esse fluxo.
       if (!entry || !startsByWord(entry)) {
+        // Escreveu no Instagram enquanto é esperada no WhatsApp: a equipe vê, e o fluxo continua esperando.
+        if (event.text.trim() && session.flow.nodes.find((n) => n.id === session.nodeId)?.type === 'whatsapp') {
+          result = { events: [{ flowId: session.flow.id, nodeId: session.nodeId, kind: 'handoff', detail: 'Escreveu no Instagram antes de chegar no WhatsApp.' }] };
+          tellTeam = true;
+          return (did = 'still_waiting');
+        }
         // Escreveu em vez de tocar, e a pergunta não tem saída para isso: o robô ficou mudo.
         if (session.waiting === 'reply' && event.text.trim()) result = { events: [replyEvent(session.flow, session.nodeId, event.text, null)] };
         return (did = 'still_waiting');
@@ -345,7 +452,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
   } finally {
     // Sempre solta a pessoa, mesmo se algo falhou no caminho.
     await commit(db, token, person, result);
-    if (result.handoff) await callTeam(db, token, person, event.text);
+    if (result.handoff || tellTeam) await callTeam(db, token, person, event.text);
   }
 }
 
@@ -386,6 +493,8 @@ export async function runDue(db: SupabaseClient, token: string, limit = 5): Prom
       let result: Record<string, unknown> = { session: { id: session.id, status: 'done' } };
       try {
         if (person.paused || person.optedOut) return;
+        // Ninguém confirmou se era a pessoa do Instagram: a pergunta só vence.
+        if (session.vars[ASKING]) return;
         const back = resumeFrom(session.flow, session, null);
         if (!back) return;
         const o = await runAll(db, token, { flow: session.flow, person, vars: session.vars, start: back.start, started: false }, flows ?? []);

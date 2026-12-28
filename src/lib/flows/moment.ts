@@ -1,5 +1,5 @@
 import { waitsForOption } from './run';
-import { durationMs, startsByComment, TIMEOUT, type FlowEdge, type FlowNode } from './types';
+import { durationMs, startsByComment, TIMEOUT, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /**
  * Em que momento da conversa a pessoa está quando chega em cada bloco. É o que deixa “Mensagem no privado”
@@ -30,8 +30,9 @@ export function momentsOf(nodes: FlowNode[], edges: FlowEdge[]): Map<string, Set
     out.set(id, (out.get(id) ?? new Set()).add(at));
 
     const template = n.type === 'message' && n.data.via === 'template';
-    const talks = (n.type === 'message' && !template) || n.type === 'question';
-    const waits = !template && (n.type === 'question' || waitsForOption({ nodes, edges }, id));
+    const talks = (n.type === 'message' && !template) || n.type === 'question' || n.type === 'whatsapp';
+    // Quem chega no WhatsApp acabou de escrever: as 24 horas começam de novo.
+    const waits = !template && (n.type === 'question' || n.type === 'whatsapp' || waitsForOption({ nodes, edges }, id));
     for (const e of edges) {
       if (e.source !== id) continue;
       if (waits && e.sourceHandle !== TIMEOUT) {
@@ -64,3 +65,25 @@ export function before(edges: FlowEdge[], nodeId: string): Set<string> {
   }
   return seen;
 }
+
+/** Em que canal a pessoa pode estar em cada bloco: depois de “Chegou”, no bloco do WhatsApp, só no WhatsApp. */
+export function channelsAt(nodes: FlowNode[], edges: FlowEdge[], platformOf: (accountId?: string) => string | undefined): Map<string, Set<FlowPlatform>> {
+  const out = new Map<string, Set<FlowPlatform>>();
+  const queue: { id: string; at: FlowPlatform }[] = [];
+  for (const n of nodes) {
+    if (n.type !== 'trigger') continue;
+    const p = platformOf(n.data.accountId);
+    const all: FlowPlatform[] = p === 'instagram' || p === 'whatsapp' ? [p] : ['instagram', 'whatsapp'];
+    for (const at of all) queue.push({ id: n.id, at });
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const { id, at } = queue[i];
+    const n = nodes.find((x) => x.id === id);
+    if (!n || out.get(id)?.has(at)) continue;
+    out.set(id, (out.get(id) ?? new Set()).add(at));
+    for (const e of edges)
+      if (e.source === id) queue.push({ id: e.target, at: n.type === 'whatsapp' && e.sourceHandle !== TIMEOUT ? 'whatsapp' : at });
+  }
+  return out;
+}
+export const onlyOnWhatsapp = (at?: Set<FlowPlatform>): boolean => at?.size === 1 && at.has('whatsapp');

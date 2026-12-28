@@ -1,3 +1,4 @@
+import { WA_TEXT } from './bridge';
 import { asksAgain } from './run';
 import { INVALID, replyTexts, RETRIES, TIMEOUT, TYPE_LABEL, type FlowCondition, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
 import { outputsOf } from './validate';
@@ -10,6 +11,7 @@ export const BLOCK_COLOR: Record<NodeType, string> = {
   message: '#2563c9',
   question: '#2563c9',
   commentReply: '#2563c9',
+  whatsapp: '#2563c9',
   delay: '#7046b8',
   condition: '#a35a00',
   split: '#7046b8',
@@ -26,6 +28,7 @@ export const BLOCK_HELP: Record<NodeType, string> = {
   message: 'Fala com a pessoa no privado ou, depois das 24 horas, com um modelo do WhatsApp.',
   question: 'Envia a pergunta e espera a pessoa responder.',
   commentReply: 'Responde em público, embaixo do comentário da pessoa, com até 3 textos sorteados.',
+  whatsapp: 'Manda no Instagram um botão para o WhatsApp e espera a pessoa chegar. O mesmo fluxo continua lá, com as respostas dela.',
   delay: 'Segura o fluxo por minutos, horas ou dias.',
   condition: 'Separa o caminho conforme a resposta, uma etiqueta, um campo guardado ou se a pessoa segue a conta.',
   split: 'Divide as pessoas em caminhos diferentes para comparar.',
@@ -39,7 +42,7 @@ export const BLOCK_HELP: Record<NodeType, string> = {
 
 /** A lista de blocos, por assunto. */
 export const PALETTE_GROUPS: { name: string; types: NodeType[] }[] = [
-  { name: 'Mensagens', types: ['message', 'question', 'commentReply'] },
+  { name: 'Mensagens', types: ['message', 'question', 'commentReply', 'whatsapp'] },
   { name: 'Caminhos', types: ['condition', 'delay', 'split', 'goTo'] },
   { name: 'Ações', types: ['setField', 'tag', 'lead', 'handoff', 'optOut'] },
 ];
@@ -48,6 +51,7 @@ const DEFAULTS: Partial<Record<NodeType, FlowNodeData>> = {
   trigger: { trigger: 'keyword', keywords: [] },
   message: { messages: [{ text: '' }] },
   question: { messages: [{ text: '' }] },
+  whatsapp: { text: 'Para continuar, toque no botão e mande a mensagem que já vai pronta. 👇', buttonText: 'Abrir o WhatsApp', waText: WA_TEXT, amount: 2, unit: 'hours' },
   delay: { amount: 1, unit: 'hours' },
   condition: { logic: 'and', conditions: [{ field: 'message', op: 'contains', value: '' }] },
   split: { paths: [{ id: 'a', name: 'A', weight: 50 }, { id: 'b', name: 'B', weight: 50 }] },
@@ -178,6 +182,12 @@ export function blockBody(n: FlowNode, names?: Names): BodyPart[] {
       if (!texts.length) return [{ kind: 'empty', text: 'Escreva a resposta', lines: 1 }];
       return [bubble(texts[0]), ...(texts.length > 1 ? [{ kind: 'note' as const, text: `Sorteia ${texts.length} respostas` }] : [])];
     }
+    case 'whatsapp':
+      return [
+        d.text?.trim() ? bubble(d.text) : { kind: 'empty', text: 'Escreva o texto', lines: 1 },
+        { kind: 'link', text: d.buttonText?.trim() || 'Abrir o WhatsApp' },
+        { kind: 'wait', text: d.amount ? `Espera chegar por ${durationLabel(d.amount, d.unit)}` : 'Diga quanto esperar' },
+      ];
     case 'condition': {
       const rules = d.conditions ?? [];
       if (!rules.length) return [{ kind: 'empty', text: 'Escolha a regra', lines: 1 }];
@@ -431,6 +441,8 @@ export function blockSummary(n: FlowNode, names: Names): string {
     }
     case 'commentReply':
       return replyTexts(d).length > 1 ? `Sorteia ${replyTexts(d).length} respostas` : replyTexts(d)[0] || 'Escreva a resposta';
+    case 'whatsapp':
+      return d.waNumber?.trim() ? `Para ${d.waNumber.trim()}` : 'Escreva o número do WhatsApp';
     case 'delay':
       return durationLabel(d.amount, d.unit);
     case 'condition':

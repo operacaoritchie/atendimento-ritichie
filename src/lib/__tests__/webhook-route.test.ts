@@ -6,11 +6,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rpc = vi.hoisted(() => vi.fn());
 const sendPush = vi.hoisted(() => vi.fn());
 const handleInbound = vi.hoisted(() => vi.fn(async () => 'idle'));
+const linkBridge = vi.hoisted(() => vi.fn(async () => {}));
 const later = vi.hoisted(() => [] as (() => Promise<void>)[]);
 
 // after() só existe dentro de uma requisição de verdade: aqui guarda o que rodaria depois da resposta.
 vi.mock('next/server', async (original) => ({ ...(await original<object>()), after: (fn: () => Promise<void>) => void later.push(fn) }));
-vi.mock('@/lib/server/flows', () => ({ handleInbound, runDue: vi.fn(async () => 0) }));
+vi.mock('@/lib/server/flows', () => ({ handleInbound, linkBridge, runDue: vi.fn(async () => 0) }));
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
 vi.mock('@/lib/server/push', () => ({ pushConfigured: () => true, sendPush }));

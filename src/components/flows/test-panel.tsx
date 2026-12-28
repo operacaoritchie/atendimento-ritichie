@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, FastForward, List, RotateCcw, Send, X } from 'lucide-react';
+import { ExternalLink, FastForward, List, RotateCcw, Send, Smartphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { FlowContext } from '@/hooks/useFlows';
 import { LIST_BUTTON } from '@/lib/flows/message';
-import { simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
+import { simArrive, simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
 import { startsByComment, type FlowGraph } from '@/lib/flows/types';
 import { cn } from '@/lib/utils';
 
@@ -99,15 +99,25 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
         <div ref={end} />
       </div>
       <div className="space-y-2 p-3">
-        {platform === 'instagram' && flow.nodes.some((n) => n.type === 'condition' && n.data.conditions?.some((c) => c.field === 'follows')) && (
+        {sim.person.platform === 'instagram' && flow.nodes.some((n) => n.type === 'condition' && n.data.conditions?.some((c) => c.field === 'follows')) && (
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={sim.follows} onChange={(e) => setSim({ ...sim, follows: e.target.checked })} />
             A pessoa segue a conta
           </label>
         )}
+        {sim.bridge && !sim.bridge.asking && (
+          <>
+            <Button className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, true, ctx.names))}>
+              <Smartphone /> A pessoa chegou no WhatsApp
+            </Button>
+            <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, false, ctx.names))}>
+              Chegou, mas apagou o código
+            </Button>
+          </>
+        )}
         {sim.wait?.wakeAt && (
           <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simWait(flow, s, ctx.names))}>
-            <FastForward /> {sim.wait.waiting === 'time' ? 'Pular a espera' : 'A pessoa não respondeu'}
+            <FastForward /> {sim.wait.nodeId === sim.bridge?.nodeId ? 'A pessoa não chegou' : sim.wait.waiting === 'time' ? 'Pular a espera' : 'A pessoa não respondeu'}
           </Button>
         )}
         <form

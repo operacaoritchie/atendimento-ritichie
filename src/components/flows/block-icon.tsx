@@ -1,4 +1,4 @@
-import { ArrowRightLeft, BellOff, FileText, GitBranch, Headset, Hourglass, MessageCircleQuestion, MessageSquare, MessagesSquare, Shuffle, Tag, UserPlus, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowRightLeft, BellOff, FileText, GitBranch, Headset, Hourglass, MessageCircleQuestion, MessageSquare, MessagesSquare, Shuffle, Smartphone, Tag, UserPlus, Zap, type LucideIcon } from 'lucide-react';
 import { BLOCK_COLOR } from '@/lib/flows/blocks';
 import type { NodeType } from '@/lib/flows/types';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ export const BLOCK_ICON: Record<NodeType, LucideIcon> = {
   message: MessageSquare,
   question: MessageCircleQuestion,
   commentReply: MessagesSquare,
+  whatsapp: Smartphone,
   condition: GitBranch,
   delay: Hourglass,
   split: Shuffle,

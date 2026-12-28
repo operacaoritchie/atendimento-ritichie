@@ -1,9 +1,10 @@
-import { plain } from './fields';
-import { nextNode } from './match';
+import { WA_TEXT, waNumber } from './bridge';
+import { plain, slotsOf } from './fields';
+import { keywordHit, nextNode } from './match';
 import { WA_BUTTONS, WA_LIST } from './message';
-import { before, momentsOf } from './moment';
+import { before, channelsAt, momentsOf, onlyOnWhatsapp } from './moment';
 import { waitsForOption } from './run';
-import { INVALID, MAX_REPLIES, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
+import { durationMs, INVALID, MAX_REPLIES, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /** Confere o fluxo antes de publicar. Erro impede; aviso só alerta. */
 export interface FlowIssue {
@@ -40,6 +41,8 @@ export function outputsOf(n: FlowNode): { handle?: string; label?: string }[] {
       const main = options.length ? { label: 'Outra resposta' } : {};
       return [...options, main, ...(n.type === 'question' && n.data.amount ? [{ handle: TIMEOUT, label: 'Não respondeu' }] : [])];
     }
+    case 'whatsapp':
+      return [{ label: 'Chegou' }, { handle: TIMEOUT, label: 'Não chegou' }];
     case 'goTo':
     case 'handoff':
       return [];
@@ -76,15 +79,22 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
   };
   for (const t of triggers) if (t.data.trigger === 'comment') spread(t.id);
 
-  const onlyWhatsapp = triggers.length > 0 && triggers.every((t) => known.accounts.find((a) => a.id === t.data.accountId)?.platform === 'whatsapp');
+  const channels = channelsAt(nodes, edges, (id) => known.accounts.find((a) => a.id === id)?.platform);
 
   const moments = momentsOf(nodes, edges);
 
   for (const n of nodes) {
     const d = n.data;
+    const onlyWhatsapp = onlyOnWhatsapp(channels.get(n.id));
     if (n.type !== 'trigger' && !reached.has(n.id)) {
       add('warning', `“${nodeName(n)}” está solto: ninguém chega nele.`, n);
       continue;
+    }
+    if (n.type === 'message' || n.type === 'question' || n.type === 'whatsapp' || n.type === 'setField') {
+      const slots = new Set([d.text, d.retryText, ...(d.messages ?? []).map((m) => m.text)].flatMap(slotsOf));
+      const past = slots.size ? before(edges, n.id) : new Set<string>();
+      for (const key of slots)
+        if (key !== 'nome' && !nodes.some((x) => x.type === 'setField' && x.data.field === key && past.has(x.id))) add('error', `“${nodeName(n)}” repete {{${key}}}, que o fluxo ainda não guardou.`, n);
     }
     switch (n.type) {
       case 'trigger': {
@@ -165,6 +175,26 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (replyTexts(d).length > MAX_REPLIES) add('error', `São até ${MAX_REPLIES} respostas para o comentário.`, n);
         if (!onPost.has(n.id)) add('warning', '“Responder comentário” só funciona para quem comentou em um post.', n);
         break;
+      case 'whatsapp': {
+        const at = moments.get(n.id);
+        if (onlyWhatsapp) add('warning', `“${nodeName(n)}”: aqui a pessoa já está no WhatsApp, então este bloco não faz nada.`, n);
+        if (at?.has('closed')) add(at.size === 1 ? 'error' : 'warning', `“${nodeName(n)}” não sai para quem está há 24 horas sem responder no Instagram.`, n);
+        if (!d.text?.trim()) add('error', `“${nodeName(n)}” está sem texto.`, n);
+        if ((d.text ?? '').length > 640) add('error', `“${nodeName(n)}”: no Instagram, o texto com botões pode ter até 640 letras.`, n);
+        if ((d.buttonText ?? '').length > 20) add('error', `“${nodeName(n)}”: o nome do botão pode ter até 20 letras.`, n);
+        if (!waNumber(d.waNumber)) add('error', `“${nodeName(n)}”: escreva o número do WhatsApp com DDD.`, n);
+        if (!d.amount || durationMs(d.amount, d.unit) > 24 * 3_600_000) add('error', `“${nodeName(n)}”: diga quanto tempo esperar, até 24 horas. É o tempo que o código vale.`, n);
+        if (!nextNode({ nodes, edges }, n.id)) add('error', `“${nodeName(n)}”: ligue a saída “Chegou”.`, n);
+        if (!nextNode({ nodes, edges }, n.id, TIMEOUT)) add('warning', `“${nodeName(n)}”: quem não chegar no WhatsApp para aqui, sem lembrete e sem aviso para a equipe. Ligue a saída “Não chegou”.`, n);
+        if (!d.phoneField) add('warning', `“${nodeName(n)}”: sem o telefone que a pessoa informou, quem apagar o código não é reconhecido.`, n);
+        else if (!nodes.some((x) => x.type === 'setField' && x.data.field === d.phoneField && before(edges, n.id).has(x.id))) add('error', `“${nodeName(n)}” usa um telefone que o fluxo ainda não guardou.`, n);
+        // Se a pessoa apagar o código, o texto pronto não pode acionar outro fluxo.
+        for (const other of known.liveFlows)
+          for (const t of other.nodes)
+            if (t.type === 'trigger' && (t.data.trigger ?? 'keyword') === 'keyword' && known.accounts.find((a) => a.id === t.data.accountId)?.platform !== 'instagram' && keywordHit(t.data, d.waText || WA_TEXT))
+              add('warning', `“${nodeName(n)}”: o texto pronto tem a palavra que começa o fluxo “${other.name}”. Quem apagar o código cai nele.`, n);
+        break;
+      }
       case 'delay':
         if (!d.amount || d.amount <= 0) add('error', 'Diga quanto tempo esperar.', n);
         break;
@@ -221,19 +251,19 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       const n = nodes.find((x) => x.id === id);
       if (!n || seen.has(`${id}:${sent}`)) return;
       seen.add(`${id}:${sent}`);
-      const talks = (n.type === 'message' && n.data.via !== 'template') || n.type === 'question';
+      const talks = (n.type === 'message' && n.data.via !== 'template') || n.type === 'question' || n.type === 'whatsapp';
       if (talks && sent && !warned.has(id)) {
         warned.add(id);
         add('warning', `“${nodeName(n)}” pode não sair: quem só comentou recebe uma mensagem até responder. Coloque um botão ou uma Pergunta antes.`, n);
       }
-      const waits = n.type === 'question' || waitsForOption({ nodes, edges }, id);
+      const waits = n.type === 'question' || n.type === 'whatsapp' || waitsForOption({ nodes, edges }, id);
       for (const e of edges) if (e.source === id && (!waits || e.sourceHandle === TIMEOUT)) walk(e.target, sent || talks);
     };
     for (const t of triggers) walk(t.id, false);
   }
 
   // Volta sem pergunta nem espera no meio repetiria mensagens sem parar.
-  const pauses = (n: FlowNode) => n.type === 'question' || n.type === 'delay' || waitsForOption({ nodes, edges }, n.id);
+  const pauses = (n: FlowNode) => n.type === 'question' || n.type === 'delay' || n.type === 'whatsapp' || waitsForOption({ nodes, edges }, n.id);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const state = new Map<string, 1 | 2>();
   const loops = (id: string): boolean => {

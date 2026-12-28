@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { after, NextResponse } from 'next/server';
 import { inboundFromWebhook } from '@/lib/flows/inbound';
 import { buildPushPayload, verifyZernioSignature } from '@/lib/push';
-import { handleInbound, runDue } from '@/lib/server/flows';
+import { handleInbound, linkBridge, runDue } from '@/lib/server/flows';
 import { pushToTeam } from '@/lib/server/push-team';
 import { saveLeads, sessionlessDb } from '@/lib/server/server-leads';
 import { leadFromWebhook } from '@/lib/webhook-lead';
@@ -59,6 +59,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, ignored: !inbound });
   }
 
+  // Veio do Instagram pelo botão do fluxo: a conversa entra no card que já existe, em vez de nascer outro.
+  if (inbound) await linkBridge(db, token, inbound).catch((err) => console.error('webhook: card do Instagram', err));
   // Uma coisa não derruba a outra: o lead é gravado mesmo se o push falhar, e o contrário.
   const [lead, push] = await Promise.all([saveLead(db, token, event), pushToTeam(db, token, payload)]);
   flows();

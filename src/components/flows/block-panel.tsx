@@ -13,8 +13,9 @@ import { useTeam } from '@/hooks/useCrm';
 import { accountLabel, type FlowContext } from '@/hooks/useFlows';
 import { BLOCK_HELP, blockTitle, durationLabel, newId } from '@/lib/flows/blocks';
 import { fieldSlug } from '@/lib/flows/fields';
+import { WA_TEXT } from '@/lib/flows/bridge';
 import { WA_BUTTONS, WA_LIST } from '@/lib/flows/message';
-import { momentsOf } from '@/lib/flows/moment';
+import { channelsAt, momentsOf, onlyOnWhatsapp } from '@/lib/flows/moment';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
 import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, TYPE_LABEL, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
@@ -106,6 +107,39 @@ function ReplyForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void
   );
 }
 
+/** Do Instagram para o WhatsApp, no mesmo fluxo. O código e o link são por conta do CRM. */
+function WhatsappForm({ d, set, fields }: { d: FlowNodeData; set: (p: FlowNodeData) => void; fields: { key: string; label: string }[] }) {
+  return (
+    <>
+      <Field label="Mensagem no Instagram">
+        <textarea className={areaClass} rows={4} maxLength={640} value={d.text ?? ''} onChange={(e) => set({ text: e.target.value })} />
+      </Field>
+      <Field label="Nome do botão">
+        <Input className={inputClass} maxLength={20} placeholder="Abrir o WhatsApp" value={d.buttonText ?? ''} onChange={(e) => set({ buttonText: e.target.value || undefined })} />
+      </Field>
+      <Field label="Número do WhatsApp" hint="Com DDD. Precisa ser o número que está conectado ao CRM.">
+        <Input className={inputClass} type="tel" inputMode="tel" autoComplete="off" maxLength={30} placeholder="(11) 90000-0000" value={d.waNumber ?? ''} onChange={(e) => set({ waNumber: e.target.value || undefined })} />
+      </Field>
+      <Field label="Texto pronto que a pessoa manda" hint="O código que identifica a pessoa entra sozinho no fim.">
+        <textarea className={areaClass} rows={3} maxLength={500} placeholder={WA_TEXT} value={d.waText ?? ''} onChange={(e) => set({ waText: e.target.value || undefined })} />
+      </Field>
+      <Field label="Telefone que a pessoa informou" hint="Serve para reconhecer quem apagar o código. Nesse caso, o robô pergunta se é ela antes de continuar.">
+        <select className={fieldClass} value={d.phoneField ?? ''} onChange={(e) => set({ phoneField: e.target.value || undefined })}>
+          <option value="">O fluxo não pergunta o telefone</option>
+          {fields.map((f) => (
+            <option key={f.key} value={f.key}>
+              {f.label}
+            </option>
+          ))}
+          {d.phoneField && !fields.some((f) => f.key === d.phoneField) && <option value={d.phoneField}>{d.phoneField}</option>}
+        </select>
+      </Field>
+      <Duration label="Quanto tempo esperar a pessoa chegar" data={d} onChange={set} />
+      <Note>Quem chega depois desse tempo ainda continua o fluxo, desde que seja em até 24 horas e a equipe não tenha assumido.</Note>
+    </>
+  );
+}
+
 function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) => void; ctx: FlowContext }) {
   // O texto digitado fica na tela como está; a lista de palavras sai dele.
   const [words, setWords] = useState((d.keywords ?? []).map((k) => k.value).join(', '));
@@ -183,6 +217,21 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
         />
       </Field>
     </>
+  );
+}
+
+/** Como repetir no texto o que a pessoa respondeu. */
+function Repeats({ fields }: { fields: { key: string; label: string }[] }) {
+  return (
+    <Note>
+      Para repetir uma resposta no texto, escreva o código dela: <code>{'{{nome}}'}</code>
+      {fields.slice(0, 12).map((f) => (
+        <span key={f.key}>
+          , <code>{`{{${f.key}}}`}</code>
+        </span>
+      ))}
+      . Se a pessoa não respondeu, o espaço some.
+    </Note>
   );
 }
 
@@ -453,8 +502,7 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
   const at = useMemo(() => momentsOf(nodes, edges).get(n.id), [nodes, edges, n.id]);
   const outs = outputsOf(n);
   const targets = nodes.filter((x) => x.id !== n.id && x.type !== 'trigger');
-  const starts = nodes.filter((x) => x.type === 'trigger');
-  const whatsapp = starts.length > 0 && starts.every((t) => ctx.accounts.find((a) => a._id === t.data.accountId)?.platform === 'whatsapp');
+  const whatsapp = useMemo(() => onlyOnWhatsapp(channelsAt(nodes, edges, (id) => ctx.accounts.find((a) => a._id === id)?.platform).get(n.id)), [nodes, edges, ctx.accounts, n.id]);
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-start justify-between gap-2">
@@ -488,6 +536,7 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
         (n.type === 'message' || n.type === 'question') && <MessageForm n={n} set={set} noMedia={mainMoment(at) === 'comment'} whatsapp={whatsapp} />
       )}
       {n.type === 'commentReply' && <ReplyForm d={d} set={set} />}
+      {n.type === 'whatsapp' && <WhatsappForm d={d} set={set} fields={fields} />}
       {n.type === 'delay' && <Duration label="Tempo" data={d} onChange={set} />}
       {n.type === 'condition' && <ConditionForm d={d} set={set} ctx={ctx} fields={fields} whatsapp={whatsapp} />}
       {n.type === 'split' && (
@@ -535,6 +584,8 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
         </Field>
       )}
       {n.type === 'optOut' && <Note>A pessoa volta a receber quando escrever VOLTAR.</Note>}
+
+      {(n.type === 'question' || n.type === 'whatsapp' || (n.type === 'message' && d.via !== 'template')) && <Repeats fields={fields} />}
 
       {outs.length > 0 && (
         <fieldset className="space-y-2 border-t border-[var(--chat-border)] pt-3">

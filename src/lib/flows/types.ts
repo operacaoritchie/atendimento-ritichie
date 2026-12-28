@@ -7,6 +7,7 @@ export type NodeType =
   | 'message'
   | 'question'
   | 'commentReply'
+  | 'whatsapp'
   | 'delay'
   | 'condition'
   | 'split'
@@ -110,7 +111,13 @@ export interface FlowNodeData {
   text?: string;
   /** Outras formas de dizer o mesmo: uma é sorteada para cada pessoa. */
   moreTexts?: string[];
-  // question (prazo para responder), delay
+  // whatsapp (o texto da mensagem no Instagram fica em text)
+  buttonText?: string;
+  /** Número que recebe a pessoa. Precisa ser o que está conectado ao CRM. */
+  waNumber?: string;
+  /** Texto pronto que a pessoa manda. O código entra sozinho no fim. */
+  waText?: string;
+  // question e whatsapp (prazo), delay
   amount?: number;
   unit?: TimeUnit;
   // condition
@@ -238,6 +245,7 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   message: 'Mensagem',
   question: 'Pergunta',
   commentReply: 'Responder comentário',
+  whatsapp: 'Continuar no WhatsApp',
   delay: 'Esperar',
   condition: 'Condição',
   split: 'Teste A/B',

@@ -1,6 +1,7 @@
 import { durationLabel } from './blocks';
+import { ASK, readyText, saidYes } from './bridge';
 import { fieldSlug, plain } from './fields';
-import { entryStart, findEntry, startsByWord } from './match';
+import { entryStart, findEntry, nextNode, startsByWord } from './match';
 import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from './message';
 import { optionTitle, resumeFrom, runFlow, type FlowDeps, type FlowWait, type OutMessage } from './run';
 import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
@@ -9,7 +10,8 @@ import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
 
 export type SimLine =
   | { from: 'person' | 'comment'; text: string; live?: true }
-  | { from: 'robot'; message: OutMessage; public?: boolean }
+  /** on: saiu no WhatsApp, em um fluxo que começou no Instagram. */
+  | { from: 'robot'; message: OutMessage; public?: boolean; on?: 'whatsapp' }
   | { from: 'note'; text: string };
 
 export interface SimState {
@@ -23,6 +25,10 @@ export interface SimState {
   ahead: number;
   /** A pessoa do teste segue a conta? Começa que não, para dar para ver o pedido. */
   follows: boolean;
+  /** Último botão para o WhatsApp que a pessoa recebeu, enquanto ela não chega. `asking`: o robô perguntou se é ela. */
+  bridge?: { nodeId: string; asking?: true };
+  /** Já passou do Instagram para o WhatsApp. */
+  crossed?: true;
 }
 
 const PERSON: FlowPerson = {
@@ -40,10 +46,14 @@ export interface SimNames {
   flow: (id?: string) => string | undefined;
 }
 
+/** Código do teste: igual para todo mundo, porque nada sai daqui. */
+const TEST_CODE = 'TESTE234';
+
 async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars: Record<string, string>, names: SimNames): Promise<SimState> {
   const lines: SimLine[] = [...sim.lines];
   const note = (text: string) => void lines.push({ from: 'note', text });
-  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message: forChannel(sim.person.platform, message) });
+  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message: forChannel(sim.person.platform, message), ...(sim.crossed ? { on: 'whatsapp' as const } : {}) });
+  let bridge = sim.bridge;
   const deps: FlowDeps = {
     now: () => Date.now() + sim.ahead,
     random: () => Math.random(),
@@ -61,6 +71,10 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
       note(`Criaria o card em ${names.stage(node.stageId) ?? 'etapa não escolhida'} (${who})`);
       for (const [label, value] of Object.entries(answers)) note(`No card: ${label}: ${value}`);
       return 'created';
+    },
+    async openBridge({ nodeId }) {
+      bridge = { nodeId };
+      return TEST_CODE;
     },
     async follows() {
       if (sim.person.platform !== 'instagram') return null;
@@ -82,7 +96,8 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
   const r = await runFlow({ flow, person: sim.person, vars, start, deps });
   if (r.goTo) note(`Continuaria no fluxo “${names.flow(r.goTo) ?? 'não encontrado'}”.`);
   const waiting = r.wait && flow.nodes.find((n) => n.id === r.wait!.nodeId);
-  if (r.wait?.waiting === 'time' && waiting) note(`Espera ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
+  if (waiting && waiting.type === 'whatsapp') note(`Espera a pessoa chegar no WhatsApp por ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
+  else if (r.wait?.waiting === 'time' && waiting) note(`Espera ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
   if (!r.wait && !r.goTo && !r.handoff) note('Fim do fluxo.');
   return {
     person: { ...sim.person, fields: r.fields, tagIds: r.tagIds, paused: r.handoff, optedOut: r.optedOut ?? sim.person.optedOut },
@@ -91,6 +106,8 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
     lines,
     ahead: sim.ahead,
     follows: sim.follows,
+    ...(bridge ? { bridge } : {}),
+    ...(sim.crossed ? { crossed: true as const } : {}),
     visited: [...new Set([...sim.visited, ...r.events.filter((e) => e.kind === 'node' && e.nodeId).map((e) => e.nodeId!)])],
   };
 }
@@ -122,12 +139,16 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
   if (sim.person.optedOut && BACK_WORDS.has(word)) return { ...note('A pessoa volta a receber mensagens automáticas.'), person: { ...next.person, optedOut: false } };
   if (sim.person.optedOut) return note('A pessoa pediu para sair: o robô não responde até ela escrever VOLTAR.');
   if (sim.person.paused) return note('A conversa está com a equipe: o robô não responde.');
+  if (sim.bridge?.asking && kind === 'message') {
+    if (saidYes(said.text)) return arrive(flow, next, names);
+    return { ...note('A pessoa não confirmou: o robô para e a conversa fica com a equipe.'), bridge: undefined, person: { ...next.person, paused: true } };
+  }
   const base = { mensagem: said.text, ...(kind === 'message' ? {} : { comentario_id: 'teste', post_id: 'teste', comentario: said.text, ...(live.live ? { comentario_live: '1' } : {}) }) };
   const entry = findEntry([flow], event, first);
   if (sim.wait && kind === 'message' && entry?.handle === undefined) {
     const back = resumeFrom(flow, sim.wait, { text: said.text });
     if (back) return walk(flow, next, back.start, { ...sim.vars, ...base, mensagem: optionTitle(flow, sim.wait.nodeId, said.text) ?? said.text }, names);
-    if (!entry || !startsByWord(entry)) return note('O fluxo continua esperando.');
+    if (!entry || !startsByWord(entry)) return note(flow.nodes.find((n) => n.id === sim.wait!.nodeId)?.type === 'whatsapp' ? 'A equipe é avisada desta mensagem, e o fluxo continua esperando a pessoa no WhatsApp.' : 'O fluxo continua esperando.');
   }
   if (!entry) return note('Isso não começa este fluxo.');
   const tapped = entry.handle !== undefined;
@@ -140,9 +161,37 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
 export async function simWait(flow: FlowGraph, sim: SimState, names: SimNames): Promise<SimState> {
   const back = sim.wait && resumeFrom(flow, sim.wait, null);
   if (!back) return sim;
-  const text = back.timedOut ? 'O prazo passou sem resposta.' : 'O tempo passou.';
+  const crossing = flow.nodes.find((n) => n.id === sim.wait!.nodeId)?.type === 'whatsapp';
+  const text = crossing ? 'O prazo passou e a pessoa não chegou no WhatsApp.' : back.timedOut ? 'O prazo passou sem resposta.' : 'O tempo passou.';
   const ahead = sim.ahead + Math.max(0, Date.parse(sim.wait!.wakeAt ?? '') - (Date.now() + sim.ahead) || 0);
   return walk(flow, { ...sim, ahead, lines: [...sim.lines, { from: 'note', text }] }, back.start, sim.vars, names);
+}
+
+/** Dali em diante a conversa é no WhatsApp, com as respostas que ela deu no Instagram. */
+function arrive(flow: FlowGraph, sim: SimState, names: SimNames): Promise<SimState> {
+  const { bridge, ...rest } = sim;
+  return walk(flow, { ...rest, wait: null }, nextNode(flow, bridge!.nodeId), { mensagem: '' }, names);
+}
+
+/** A pessoa mandou a mensagem pronta no WhatsApp. `code` falso: ela apagou o código antes de mandar. */
+export async function simArrive(flow: FlowGraph, sim: SimState, code: boolean, names: SimNames): Promise<SimState> {
+  const d = flow.nodes.find((n) => n.id === sim.bridge?.nodeId)?.data;
+  if (!sim.bridge || sim.bridge.asking || !d) return sim;
+  const phone = (d.phoneField && sim.person.fields[d.phoneField]) || '';
+  const text = readyText(d.waText, TEST_CODE);
+  const here: SimState = {
+    ...sim,
+    wait: null,
+    crossed: true,
+    // Outra conversa, em outra conta: os começos do Instagram não valem nela.
+    person: { ...sim.person, platform: 'whatsapp', accountId: '', username: null, phone: phone ? `+55${phone}` : '+5511900000000', lastInboundAt: new Date(Date.now() + sim.ahead).toISOString() },
+    lines: [...sim.lines, { from: 'note', text: 'A pessoa abriu o WhatsApp.' }, { from: 'person', text: code ? text : text.split('\n')[0] }],
+  };
+  const note = (t: string): SimState => ({ ...here, bridge: undefined, lines: [...here.lines, { from: 'note', text: t }] });
+  if (sim.person.paused) return note('A equipe já tinha assumido no Instagram: o robô não fala, e a equipe é avisada de que ela chegou.');
+  if (code) return arrive(flow, here, names);
+  if (!phone) return note('Sem o código e sem um telefone guardado, o robô não reconhece a pessoa. A equipe atende.');
+  return { ...here, bridge: { ...sim.bridge, asking: true }, lines: [...here.lines, { from: 'robot', message: forChannel('whatsapp', ASK), on: 'whatsapp' }] };
 }
 
 /** Campos que os textos podem usar: os de sempre e os que este fluxo guarda. */

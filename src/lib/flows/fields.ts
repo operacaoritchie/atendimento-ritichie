@@ -57,3 +57,24 @@ export function firstName(raw: string): string {
   if (word.length < 2 || word.length > 20) return 'cliente';
   return word === word.toUpperCase() || word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word;
 }
+
+const SLOT = /(,?[^\S\n]*)\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
+/** Os campos que um texto repete: “{{dia_preferido}}” → dia_preferido. */
+export const slotsOf = (text: string | undefined): string[] => [...(text ?? '').matchAll(SLOT)].map((m) => m[2].toLowerCase());
+const SLOT_MAX = 60;
+/**
+ * Troca {{campo}} pela resposta da pessoa. {{nome}} é só o primeiro nome, do que ela respondeu ou do perfil.
+ * Sem valor, ou se ela escreveu um link, o espaço some junto com a vírgula: “Oi, {{nome}}!” vira “Oi!”.
+ */
+export function fillText(text: string, fields: Record<string, string>, profileName: string | null): string {
+  return text.replace(SLOT, (_all, lead: string, raw: string) => {
+    const key = raw.toLowerCase();
+    let value = '';
+    if (key === 'nome') {
+      const answered = Object.keys(fields).find((k) => /^nome(_|$)/.test(k) && fields[k]);
+      value = firstName((answered && fields[answered]) || profileName || '');
+      if (value === 'cliente') value = '';
+    } else value = (fields[key] ?? '').replace(/\s+/g, ' ').trim().slice(0, SLOT_MAX);
+    return value && !hasLink(value) ? lead + value : '';
+  });
+}

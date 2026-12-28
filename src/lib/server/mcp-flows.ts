@@ -4,7 +4,7 @@ import { accountLabel, flowContextOf, type FlowListItem } from '@/lib/flows/cont
 import { formatDateTimePt } from '@/lib/crm-format';
 import type { Pipeline, PipelineStage, Tag } from '@/lib/crm-types';
 import { plain } from '@/lib/flows/fields';
-import { simSay, simWait, startSim, type SimLine, type SimState } from '@/lib/flows/simulate';
+import { simArrive, simSay, simWait, startSim, type SimLine, type SimState } from '@/lib/flows/simulate';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform, type NodeType } from '@/lib/flows/types';
 import { validateFlow } from '@/lib/flows/validate';
 import { applyChange, channelsOf, describeFlow, shapeOf, type FlowChange } from '@/lib/mcp/flow-format';
@@ -136,6 +136,9 @@ export async function opcoesParaFluxos(ctx: McpContext) {
     ...(lists.some((l) => l.page === 'denied') ? { aviso_posts: NO_COMMENTS_ACCESS } : {}),
     tipos_de_bloco: (Object.keys(TYPE_LABEL) as NodeType[]).map((type) => ({ tipo: type, nome: TYPE_LABEL[type], para_que: BLOCK_HELP[type] })),
     regras: [
+      'Do Instagram para o WhatsApp: bloco whatsapp, com a saída normal (Chegou) e timeout (Não chegou). Dali em diante o mesmo fluxo fala pelo WhatsApp, com as respostas guardadas. O bloco já põe o código e o link: não monte um botão com wa.me à mão.',
+      'Os textos de message, question e whatsapp podem repetir uma resposta guardada com {{código_do_campo}}, e o primeiro nome com {{nome}}. Sem valor, o espaço some.',
+      'Quem chega sem o código é reconhecido pelo phoneField, e o robô pergunta se é a pessoa antes de continuar.',
       'Todo fluxo tem pelo menos um bloco trigger, ligado ao primeiro bloco. Pode haver mais de um: por exemplo, um para comentário e outro para mensagem.',
       'Para guardar uma resposta: question → setField. O valor é o último texto da pessoa ou o nome da opção tocada.',
       'Cada opção sem link tem a saída opt:<id>. Quem escreve outra coisa segue pela saída normal. Opção sem ligação própria também segue pela saída normal.',
@@ -232,7 +235,7 @@ export interface TestarFluxoArgs {
   fluxo: string;
   versao?: Which;
   canal?: FlowPlatform;
-  passos: { escreve?: string; comenta?: string; comenta_na_live?: string; toca?: string; espera?: boolean; segue?: boolean }[];
+  passos: { escreve?: string; comenta?: string; comenta_na_live?: string; toca?: string; espera?: boolean; chega_no_whatsapp?: 'com_codigo' | 'sem_codigo'; segue?: boolean }[];
 }
 
 const shown = (l: SimLine, platform: FlowPlatform) => {
@@ -240,9 +243,9 @@ const shown = (l: SimLine, platform: FlowPlatform) => {
   if (l.from !== 'robot') return { [l.from === 'person' ? 'pessoa' : l.live ? 'pessoa_comentou_na_live' : 'pessoa_comentou']: l.text };
   const taps = [...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])] as { title: string; url?: string }[];
   return {
-    [l.public ? 'robo_no_comentario' : 'robo']: l.message.text ?? '',
+    [l.public ? 'robo_no_comentario' : l.on === 'whatsapp' && platform === 'instagram' ? 'robo_no_whatsapp' : 'robo']: l.message.text ?? '',
     ...(l.message.mediaUrl ? { midia: l.message.mediaType ?? 'image' } : {}),
-    ...(taps.length ? { aparece_como: shapeOf(platform, l.message), opcoes: taps.map((t) => (t.url ? `${t.title} (${t.url})` : t.title)) } : {}),
+    ...(taps.length ? { aparece_como: shapeOf(l.on ?? platform, l.message), opcoes: taps.map((t) => (t.url ? `${t.title} (${t.url})` : t.title)) } : {}),
   };
 };
 
@@ -261,10 +264,13 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
     if (segue !== undefined) sim = { ...sim, follows: segue };
     const acts = Object.values(act).filter((v) => v !== undefined && v !== false).length;
     if (!acts && segue !== undefined) continue;
-    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, comenta, comenta_na_live, toca e espera.`);
+    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, comenta, comenta_na_live, toca, chega_no_whatsapp e espera.`);
     if (step.espera) {
       if (!sim.wait?.wakeAt) throw new McpToolError(`${where}: o fluxo não está esperando nenhum prazo neste ponto.`);
       sim = await simWait(flow, sim, c.names);
+    } else if (step.chega_no_whatsapp) {
+      if (!sim.bridge || sim.bridge.asking) throw new McpToolError(`${where}: a pessoa ainda não recebeu o botão do WhatsApp neste ponto, ou já chegou.`);
+      sim = await simArrive(flow, sim, step.chega_no_whatsapp === 'com_codigo', c.names);
     } else if (step.toca !== undefined) {
       const taps = sim.lines.flatMap((l) => (l.from === 'robot' ? ([...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])] as { title: string; payload?: string }[]) : [])).filter((t) => t.payload);
       const tap = taps.findLast((t) => plain(t.title) === plain(step.toca!));
@@ -277,7 +283,7 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
     canal: platform,
     conversa: sim.lines.map((l) => shown(l, platform)),
     respostas_guardadas: sim.person.fields,
-    agora: sim.wait ? (sim.wait.waiting === 'time' ? 'esperando o tempo passar' : 'esperando a pessoa responder') : 'parado',
+    agora: sim.bridge && sim.wait?.nodeId === sim.bridge.nodeId ? 'esperando a pessoa chegar no WhatsApp' : sim.bridge?.asking ? 'esperando a pessoa confirmar que é ela' : sim.wait ? (sim.wait.waiting === 'time' ? 'esperando o tempo passar' : 'esperando a pessoa responder') : 'parado',
     passou_por: sim.visited,
   };
 }

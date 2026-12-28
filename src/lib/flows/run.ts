@@ -1,4 +1,5 @@
-import { firstName, hasLink, parseField, plain } from './fields';
+import { readyText, waLink, waNumber } from './bridge';
+import { fillText, firstName, hasLink, parseField, plain } from './fields';
 import { nextNode, optionPayload } from './match';
 import {
   durationMs,
@@ -42,6 +43,8 @@ export interface FlowDeps {
   /** Modelo aprovado do WhatsApp, fora da janela. Lança se não saiu. */
   sendTemplate(data: { template: FlowTemplate; phone: string; params: string[] }): Promise<void>;
   makeLead(data: { name: string; phone: string; answers: Record<string, string>; node: FlowNodeData }): Promise<string>;
+  /** Guarda a passagem para o WhatsApp e devolve o código que identifica a pessoa quando ela chegar. */
+  openBridge(data: { nodeId: string; phone: string }): Promise<string>;
   /** A pessoa segue a conta no Instagram? `null`: não deu para saber. */
   follows(): Promise<boolean | null>;
   /** Cada acontecimento na hora em que ocorre (o teste mostra na conversa). */
@@ -78,6 +81,8 @@ export class FlowBusy extends Error {
 /** Guardado na conversa enquanto uma mensagem espera a vez: bloco e parte em que ficou, e desde quando espera. */
 const QUEUED_AT = 'fila_em';
 const QUEUED_SINCE = 'fila_desde';
+/** O código que já foi guardado para uma mensagem que ficou na fila. */
+const codeKey = (nodeId: string) => `codigo:${nodeId}`;
 /** Depois disso a mensagem já não faz sentido para a pessoa. */
 const QUEUE_LIMIT_MS = 12 * 3_600_000;
 const QUEUE_WAIT_MS = { min: 1000, max: 5 * 60_000 };
@@ -271,7 +276,8 @@ export async function runFlow(input: {
     log('failed', node.id, err instanceof Error ? err.message : String(err));
   };
 
-  async function deliver(node: FlowNode, message: OutMessage) {
+  async function deliver(node: FlowNode, raw: OutMessage) {
+    const message = raw.text ? { ...raw, text: fillText(raw.text, out.fields, person.name) } : raw;
     const c = comment();
     // Quem só comentou ainda não abriu conversa: vale uma resposta por comentário.
     const byComment = !inWindow() && c && !out.vars.direct_enviado;
@@ -393,6 +399,28 @@ export async function runFlow(input: {
             }
           }
           break;
+        }
+        case 'whatsapp': {
+          // Já está no WhatsApp: não há para onde passar.
+          if (person.platform === 'whatsapp') break;
+          // Qualquer falha daqui em diante é “Não chegou”, nunca “Chegou”.
+          handle = TIMEOUT;
+          const number = waNumber(d.waNumber);
+          if (!number) {
+            log('failed', n.id, 'O bloco está sem o número do WhatsApp.');
+            break;
+          }
+          try {
+            out.vars[codeKey(n.id)] ??= await deps.openBridge({ nodeId: n.id, phone: (d.phoneField && out.fields[d.phoneField]) || '' });
+          } catch (err) {
+            failed(n, err);
+            break;
+          }
+          await deliver(n, { text: d.text ?? '', buttons: [{ title: d.buttonText?.trim() || 'Abrir o WhatsApp', url: waLink(number, readyText(d.waText, out.vars[codeKey(n.id)])) }] });
+          delete out.vars[codeKey(n.id)];
+          leaveQueue();
+          out.wait = { nodeId: n.id, waiting: 'time', wakeAt: new Date(deps.now() + Math.min(durationMs(d.amount, d.unit) || WINDOW_MS, WINDOW_MS)).toISOString() };
+          return out;
         }
         case 'delay': {
           const ms = durationMs(d.amount, d.unit);
@@ -532,6 +560,8 @@ export function resumeFrom(
   if (!reply) {
     // A mensagem deste bloco estava na fila: ele continua de onde parou.
     if (wait.vars?.[QUEUED_AT]?.startsWith(`${node.id}:`)) return { start: node, timedOut: false };
+    // A saída normal é “Chegou”: quem passou do prazo segue pela outra.
+    if (node.type === 'whatsapp') return { start: nextNode(flow, node.id, TIMEOUT), timedOut: true };
     if (wait.waiting === 'time') return { start: nextNode(flow, node.id), timedOut: false };
     const asker = node.type === 'setField' ? askerOf(flow, node.id) : node;
     return { start: asker && nextNode(flow, asker.id, TIMEOUT), timedOut: true };
