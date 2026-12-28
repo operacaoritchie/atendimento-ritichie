@@ -45,9 +45,33 @@ describe('arrange', () => {
     expect(at.get('c1')!.x).toBeGreaterThan(at.get('pergunta')!.x);
     expect(at.get('a')!.x).toBeGreaterThan(at.get('c1')!.x);
   });
-  it('empilha as condições em fila', () => {
-    expect(at.get('c2')!.x).toBe(at.get('c1')!.x);
-    expect(at.get('c2')!.y).toBeGreaterThan(at.get('c1')!.y);
+  it('põe cada condição da fila em uma coluna nova, e não uma embaixo da outra', () => {
+    const queue = [block('t', 'trigger'), ...Array.from({ length: 12 }, (_, i) => block(`f${i}`, 'condition')), ...Array.from({ length: 12 }, (_, i) => block(`s${i}`, 'message'))];
+    const wires = link([
+      ['t', 'f0'],
+      ...Array.from({ length: 12 }, (_, i): [string, string, string] => [`f${i}`, `s${i}`, 'true']),
+      ...Array.from({ length: 11 }, (_, i): [string, string, string] => [`f${i}`, `f${i + 1}`, 'false']),
+    ]);
+    const place = arrange(queue, wires);
+    for (let i = 0; i < 11; i++) expect(place.get(`f${i + 1}`)!.x).toBeGreaterThan(place.get(`f${i}`)!.x);
+    // Doze condições em pé passariam de 1.500 de altura só elas.
+    const [xs, ys] = [[...place.values()].map((p) => p.x), [...place.values()].map((p) => p.y)];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(Math.max(...ys) - Math.min(...ys));
+    expect(overlaps(queue, place)).toEqual([]);
+  });
+  it('o caminho principal segue em linha reta e as outras saídas descem', () => {
+    expect(at.get('pergunta')!.y).toBe(at.get('inicio')!.y);
+    expect(at.get('a')!.y).toBe(at.get('c1')!.y);
+    expect(at.get('c2')!.y).toBeGreaterThan(at.get('a')!.y);
+  });
+  it('nenhuma ligação para a frente fica para trás: quem vem depois está à direita de todos que levam a ele', () => {
+    const list = [block('t', 'trigger'), block('x', 'message'), block('y', 'message'), block('z', 'message')];
+    const place = arrange(list, link([['t', 'x', 'opt:a'], ['x', 'y'], ['y', 'z'], ['t', 'z']]));
+    expect(place.get('z')!.x).toBeGreaterThan(place.get('y')!.x);
+  });
+  it('bloco solto vai para baixo de tudo', () => {
+    const lowest = Math.max(...nodes.filter((n) => n.id !== 'solto').map((n) => at.get(n.id)!.y));
+    expect(at.get('solto')!.y).toBeGreaterThan(lowest);
   });
   it('dá o mesmo resultado se apertar de novo', () => {
     expect(arrange(nodes.map((n) => ({ ...n, position: at.get(n.id)! })), edges)).toEqual(at);

@@ -372,7 +372,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
             onRemoveNode={removeNode}
             onDropBlock={addBlock}
           />
-          <Button variant="outline" className="absolute top-3 right-3 h-10 bg-[var(--chat-surface)] shadow-sm" onClick={organize} disabled={save === 'conflict' || doc.nodes.length < 2} title="Arruma os blocos em colunas. Não muda textos nem ligações.">
+          <Button variant="outline" className="absolute top-3 right-3 h-10 bg-[var(--chat-surface)] shadow-sm" onClick={organize} disabled={save === 'conflict' || doc.nodes.length < 2} title="Arruma os blocos da esquerda para a direita. Não muda textos nem ligações.">
             <Workflow /> Organizar
           </Button>
           {!panelOpen && !adding && (

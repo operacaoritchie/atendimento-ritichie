@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { AlertTriangle, AudioLines, Clock, ExternalLink, FileText, Image as ImageIcon, Video } from 'lucide-react';
 import { BLOCK_ICON } from '@/components/flows/block-icon';
-import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, HEAD_H, hasRows, LINE_H, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
+import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, HEAD_H, hasRows, LINE_H, lineCurve, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,7 @@ export interface BoardHandle {
   /** Ponto do quadro no meio do que está na tela. */
   center: () => { x: number; y: number };
   focus: (id: string) => void;
-  /** Mostra o desenho inteiro, depois de organizar. */
+  /** Depois de organizar: o desenho inteiro ou, se ele é comprido demais para ler, o começo dele. */
   fit: () => void;
 }
 
@@ -61,7 +61,7 @@ function Part({ part }: { part: BodyPart }) {
   const style = { height: partHeight(part) };
   if (part.kind === 'bubble' || part.kind === 'empty')
     return (
-      <div className={cn('overflow-hidden rounded-lg bg-muted px-2.5 py-[7px]', part.kind === 'empty' && 'border border-dashed border-[var(--flow-line)]! bg-transparent py-1.5')} style={style}>
+      <div className={cn('overflow-hidden rounded-lg bg-muted px-2.5 py-[7px]', part.kind === 'empty' && 'border border-dashed border-[var(--flow-border)]! bg-transparent py-1.5')} style={style}>
         <p
           className={cn('overflow-hidden text-[13px] break-words whitespace-pre-wrap', part.kind === 'empty' && 'text-muted-foreground italic')}
           style={{ lineHeight: `${LINE_H}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: part.lines }}
@@ -166,26 +166,31 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
 const MAIN = 'main';
 const toHandle = (id?: string | null): string | null => (!id || id === MAIN ? null : id);
 
-/** Meia-ponta da seta. A linha para antes dela. */
-const ARROW = 8;
+/** Tamanho da seta. A linha para antes dela. */
+const ARROW = 6;
 
-function FlowLine({ id, source, target, sourceHandleId, selected }: EdgeProps) {
+function FlowLine({ id, source, target, sourceHandleId, selected, data }: EdgeProps<Edge<{ near: boolean }>>) {
   const a = useInternalNode<BlockNode>(source);
   const b = useInternalNode<BlockNode>(target);
   const blocks = useContext(BlocksContext);
   if (!a || !b) return null;
-  const route = lineRoute(a.data.block, a.internals.positionAbsolute, b.data.block, b.internals.positionAbsolute, toHandle(sourceHandleId), blocks);
-  const { x: tx, y: ty } = route.at(-1)!;
-  const line = linePath([...route.slice(0, -1), { x: tx - ARROW, y: ty }]);
-  const color = selected ? 'var(--flow-gold)' : 'var(--flow-line)';
+  const from = a.internals.positionAbsolute;
+  const to = b.internals.positionAbsolute;
+  const handle = toHandle(sourceHandleId);
+  const [tx, ty] = [to.x, to.y + HEAD_H / 2];
+  const tip = { x: tx - ARROW, y: ty };
+  const line = lineCurve({ x: from.x + BLOCK_W, y: from.y + outputY(a.data.block, handle) }, tip) ?? linePath([...lineRoute(a.data.block, from, b.data.block, to, handle, blocks).slice(0, -1), tip]);
+  const color = selected || data?.near ? 'var(--flow-gold)' : 'var(--flow-line)';
   return (
     <>
-      <BaseEdge id={id} path={line} style={{ stroke: color, strokeWidth: selected ? 3 : 2 }} interactionWidth={22} />
-      <path d={`M ${tx} ${ty} l ${-ARROW - 1} -6 v 12 Z`} fill={color} />
+      <BaseEdge id={id} path={line} style={{ stroke: color, strokeWidth: selected ? 3 : data?.near ? 2 : 1.25 }} interactionWidth={22} />
+      <path d={`M ${tx} ${ty} l ${-ARROW - 1} -4 v 8 Z`} fill={color} />
     </>
   );
 }
 
+/** Zoom de quem olha o caminho de longe: dá para ver a ordem dos blocos e ler os nomes maiores. */
+const FAR_ZOOM = 0.4;
 /** Fluxo pequeno cabe na tela: o mapa só ocuparia espaço. */
 const MAP_FROM = 6;
 
@@ -228,7 +233,13 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
   const context = useMemo(() => ({ names, people, issues, visited, linked }), [names, people, issues, visited, linked]);
 
   useImperativeHandle(ref, () => ({
-    fit: () => void flow.fitView({ maxZoom: 1, padding: 0.08, duration: 300 }),
+    fit: () => {
+      const r = document.querySelector('[data-flow-board]')!.getBoundingClientRect();
+      const all = flow.getNodesBounds(nodes.map((n) => n.id));
+      if (Math.min(r.width / all.width, r.height / all.height) >= FAR_ZOOM) return void flow.fitView({ maxZoom: 1, padding: 0.08, duration: 300 });
+      const first = nodes.find((n) => n.type === 'trigger') ?? nodes[0];
+      void flow.setViewport({ x: 40 - first.position.x * FAR_ZOOM, y: r.height / 4 - first.position.y * FAR_ZOOM, zoom: FAR_ZOOM }, { duration: 300 });
+    },
     center: () => {
       const r = document.querySelector('[data-flow-board]')!.getBoundingClientRect();
       const p = flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
@@ -255,8 +266,13 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
     [nodes, selectedId, sizes],
   );
   const rfEdges = useMemo<Edge[]>(
-    () => edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? MAIN, type: 'line', selected: e.id === edgeId, ariaLabel: 'Ligação entre blocos' })),
-    [edges, edgeId],
+    () =>
+      edges.map((e) => {
+        // As ligações do bloco escolhido aparecem em dourado, por cima das outras.
+        const near = !!selectedId && (e.source === selectedId || e.target === selectedId);
+        return { id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? MAIN, type: 'line', selected: e.id === edgeId, data: { near }, zIndex: near ? 1 : 0, ariaLabel: 'Ligação entre blocos' };
+      }),
+    [edges, edgeId, selectedId],
   );
 
   const change = (changes: Iterable<NodeChange<BlockNode>>) => {
@@ -328,7 +344,7 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
           selectionKeyCode={null}
           {...(start ? { defaultViewport: start } : { fitView: true })}
           fitViewOptions={{ maxZoom: 1, minZoom: READ_ZOOM, padding: { left: '28px', right: '64px', y: '28px' } }}
-          minZoom={0.25}
+          minZoom={0.06}
           maxZoom={1.6}
           zoomOnDoubleClick={false}
           nodeDragThreshold={4}

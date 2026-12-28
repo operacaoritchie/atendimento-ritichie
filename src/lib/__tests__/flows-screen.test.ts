@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCK_W, blockHeight, cleanEdges, connect, freeSpot, HEAD_H, lastInLine, lineEnds, linePath, lineRoute, newBlock, outputY } from '@/lib/flows/blocks';
+import { BLOCK_W, blockHeight, cleanEdges, connect, freeSpot, HEAD_H, lastInLine, lineCurve, lineEnds, linePath, lineRoute, newBlock, outputY } from '@/lib/flows/blocks';
 import { inboundFromWebhook } from '@/lib/flows/inbound';
 import { simSay, simWait, startSim } from '@/lib/flows/simulate';
 import { buildTemplate, parseWords, type TemplateInput } from '@/lib/flows/templates';
@@ -185,6 +185,13 @@ describe('linhas do quadro', () => {
       expect(linePath([{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 50 }, { x: 90, y: 50 }])).toBe('M 0 0 L 30 0 Q 40 0 40 10 L 40 40 Q 40 50 50 50 L 90 50');
       expect(linePath([{ x: 0, y: 5 }, { x: 20, y: 5 }, { x: 20, y: 5 }, { x: 60, y: 5 }])).not.toContain('NaN');
     });
+  });
+  it('para a direita é uma curva entre as duas pontas; para trás, quem desenha é o contorno', () => {
+    expect(lineCurve(at(260, 40), at(352, 200))).toBe('M 260 40 C 306 40 306 200 352 200');
+    // Ligação comprida: sai e chega quase reta, sem uma barriga enorme.
+    expect(lineCurve(at(0, 0), at(5000, 300))).toBe('M 0 0 C 160 0 4840 300 5000 300');
+    expect(lineCurve(at(260, 40), at(0, 40))).toBeNull();
+    expect(lineCurve(at(260, 40), at(270, 400))).toBeNull();
   });
   it('nos modelos, só volta para trás quem muda de linha', () => {
     const { nodes, edges } = graph(input());

@@ -310,6 +310,17 @@ export function lineRoute(a: FlowNode, from: At, b: FlowNode, to: At, handle: st
   return simple.find(clear) ?? lanes.map(around).find(clear) ?? simple[0];
 }
 
+/**
+ * Linha para um bloco à direita: uma curva leve, que sai e chega na horizontal.
+ * Null quando o destino não está à direita: aí ela dá a volta, por `lineRoute`.
+ */
+export function lineCurve(from: At, to: At): string | null {
+  const dx = to.x - from.x;
+  if (dx < SHORT) return null;
+  const pull = Math.min(dx / 2, 160);
+  return `M ${from.x} ${from.y} C ${from.x + pull} ${from.y} ${to.x - pull} ${to.y} ${to.x} ${to.y}`;
+}
+
 /** Retas com os cantos arredondados, no formato do SVG. */
 export function linePath(points: At[], radius = 10): string {
   const list = points.filter((p, i) => !i || p.x !== points[i - 1].x || p.y !== points[i - 1].y);
