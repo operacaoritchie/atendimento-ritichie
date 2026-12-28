@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { AlertTriangle, AudioLines, Clock, ExternalLink, FileText, Image as ImageIcon, Video } from 'lucide-react';
 import { BLOCK_ICON } from '@/components/flows/block-icon';
-import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, HEAD_H, hasRows, LINE_H, lineCurve, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
+import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, farthestZoom, HEAD_H, hasRows, LINE_H, lineCurve, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
@@ -229,6 +229,7 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
   const [start] = useState(() => openAt(nodes, { width: window.innerWidth - (window.innerWidth >= 1024 ? 560 : 0), height: window.innerHeight - 120 }));
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const { names, people, issues, visited } = extra;
+  const minZoom = useMemo(() => farthestZoom(nodes), [nodes]);
   const linked = useMemo(() => new Set(edges.map((e) => outKey(e.source, e.sourceHandle))), [edges]);
   const context = useMemo(() => ({ names, people, issues, visited, linked }), [names, people, issues, visited, linked]);
 
@@ -344,7 +345,7 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
           selectionKeyCode={null}
           {...(start ? { defaultViewport: start } : { fitView: true })}
           fitViewOptions={{ maxZoom: 1, minZoom: READ_ZOOM, padding: { left: '28px', right: '64px', y: '28px' } }}
-          minZoom={0.06}
+          minZoom={minZoom}
           maxZoom={1.6}
           zoomOnDoubleClick={false}
           nodeDragThreshold={4}

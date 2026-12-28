@@ -261,6 +261,15 @@ export function openAt(nodes: FlowNode[], screen: { width: number; height: numbe
   return { x: 28 - start.position.x * zoom, y: Math.min(160, screen.height / 4) - start.position.y * zoom, zoom };
 }
 
+/** Até onde dá para afastar: o bastante para o desenho inteiro caber na tela, por mais comprido que seja. */
+export function farthestZoom(nodes: FlowNode[]): number {
+  if (!nodes.length) return 0.25;
+  const [xs, ys] = [nodes.map((n) => n.position.x), nodes.map((n) => n.position.y)];
+  const width = Math.max(...xs) - Math.min(...xs) + BLOCK_W;
+  const height = Math.max(...nodes.map((n) => n.position.y + blockHeight(n))) - Math.min(...ys);
+  return Math.min(0.25, 280 / Math.max(width, height));
+}
+
 type At = { x: number; y: number };
 /**
  * Pontas de uma ligação: sai sempre da bolinha da saída e chega sempre na entrada, à esquerda do outro bloco.

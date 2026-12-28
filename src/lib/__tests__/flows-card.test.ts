@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCK_W, blockBody, blockHeight, HEAD_H, newBlock, openAt, OUT_H, outputY, PALETTE_GROUPS, spread, textLines } from '@/lib/flows/blocks';
+import { BLOCK_W, blockBody, blockHeight, HEAD_H, farthestZoom, newBlock, openAt, OUT_H, outputY, PALETTE_GROUPS, spread, textLines } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowNode, type FlowNodeData, type NodeType } from '@/lib/flows/types';
 
 const block = (type: NodeType, data: FlowNodeData, x = 0, y = 0): FlowNode => ({ ...newBlock(type, { x, y }), data });
@@ -92,5 +92,16 @@ describe('por onde o quadro abre', () => {
     expect(500 * v.zoom + v.y).toBeLessThan(300);
     expect(openAt([far[0], block('tag', {}, 1400, 500)], { width: 900, height: 700 })).toBeNull();
     expect(openAt([], { width: 900, height: 700 })).toBeNull();
+  });
+});
+
+describe('afastar o quadro', () => {
+  const at = (x: number, y: number) => newBlock('tag', { x, y });
+  it('fluxo pequeno não some da tela', () => {
+    expect(farthestZoom([])).toBe(0.25);
+    expect(farthestZoom([at(0, 0), at(500, 0)])).toBe(0.25);
+  });
+  it('fluxo comprido ou alto cabe inteiro, até na tela do celular', () => {
+    for (const far of [at(25696, 0), at(0, 25696)]) expect((25696 + BLOCK_W) * farthestZoom([at(0, 0), far])).toBeLessThanOrEqual(300);
   });
 });
