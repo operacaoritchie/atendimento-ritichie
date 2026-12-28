@@ -1,6 +1,7 @@
 import { readyText, waLink, waNumber } from './bridge';
 import { fillText, firstName, hasLink, parseField, plain } from './fields';
 import { nextNode, optionPayload } from './match';
+import { afterNight } from './night';
 import {
   durationMs,
   INVALID,
@@ -61,6 +62,8 @@ export interface FlowRunResult {
   wait: FlowWait | null;
   goTo: string | null;
   handoff: boolean;
+  /** A equipe foi chamada, mas o robô continua atendendo os botões. */
+  callTeam?: boolean;
   /** Algum bloco aproveitou o que a pessoa escreveu: uma Condição sobre a mensagem deu “Sim”, ou a resposta foi guardada. */
   understood: boolean;
   optedOut?: boolean;
@@ -258,6 +261,7 @@ export async function runFlow(input: {
     wait: null, goTo: null, handoff: false, understood: false, vars: { ...input.vars }, fields: { ...person.fields },
     tagIds: [...person.tagIds], removedTagIds: [], events: [],
   };
+  const remindAt = (ms: number) => new Date(afterNight(deps.now() + ms, deps.now(), person.lastInboundAt)).toISOString();
   const log = (kind: FlowEvent['kind'], nodeId?: string, detail?: string) => {
     const event: FlowEvent = { flowId: flow.id, nodeId, kind, detail };
     out.events.push(event);
@@ -381,7 +385,7 @@ export async function runFlow(input: {
           if (n.type === 'question' || waitsForOption(flow, n.id)) {
             leaveQueue();
             const ms = answerDeadline(flow, n.id);
-            out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? new Date(deps.now() + ms).toISOString() : null };
+            out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? remindAt(ms) : null };
             return out;
           }
           break;
@@ -419,7 +423,7 @@ export async function runFlow(input: {
           await deliver(n, { text: d.text ?? '', buttons: [{ title: d.buttonText?.trim() || 'Abrir o WhatsApp', url: waLink(number, readyText(d.waText, out.vars[codeKey(n.id)])) }] });
           delete out.vars[codeKey(n.id)];
           leaveQueue();
-          out.wait = { nodeId: n.id, waiting: 'time', wakeAt: new Date(deps.now() + Math.min(durationMs(d.amount, d.unit) || WINDOW_MS, WINDOW_MS)).toISOString() };
+          out.wait = { nodeId: n.id, waiting: 'time', wakeAt: remindAt(Math.min(durationMs(d.amount, d.unit) || WINDOW_MS, WINDOW_MS)) };
           return out;
         }
         case 'delay': {
@@ -456,7 +460,7 @@ export async function runFlow(input: {
               out.vars[triesKey(n.id)] = String(tries + 1);
               leaveQueue();
               const ms = answerDeadline(flow, n.id);
-              out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? new Date(deps.now() + ms).toISOString() : null };
+              out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? remindAt(ms) : null };
               return out;
             }
             handle = INVALID;
@@ -491,7 +495,8 @@ export async function runFlow(input: {
           out.goTo = d.flowId ?? null;
           return out;
         case 'handoff':
-          out.handoff = true;
+          if (d.keepButtons) out.callTeam = true;
+          else out.handoff = true;
           log('handoff', n.id);
           return out;
         case 'optOut':

@@ -216,6 +216,18 @@ describe('outros blocos', () => {
     expect(r.handoff).toBe(true);
     expect(d.send).not.toHaveBeenCalled();
   });
+  it('chamar atendente com os botões valendo avisa a equipe e não pausa', async () => {
+    const { r } = await run([n('h', 'handoff', { keepButtons: true }), n('m', 'message', msg('x'))], ['h>m']);
+    expect(r).toMatchObject({ handoff: false, callTeam: true, wait: null });
+    expect(kinds(r)).toEqual(['handoff']);
+  });
+  it('prazo que vence à noite espera até as 8h', async () => {
+    const d = deps();
+    const night = Date.parse('2026-12-24T23:00:00Z'); // 20h em Brasília
+    d.now.mockReturnValue(night);
+    const { r } = await run([n('q', 'question', { ...msg('Oi?'), amount: 2, unit: 'hours' })], [], person({ lastInboundAt: new Date(night).toISOString() }), d);
+    expect(r.wait?.wakeAt).toBe('2026-12-25T11:00:00.000Z');
+  });
 });
 
 describe('botão com só a saída “Outra resposta” ligada', () => {

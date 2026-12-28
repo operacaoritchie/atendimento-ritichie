@@ -142,6 +142,9 @@ export interface FlowNodeData {
   nameField?: string;
   phoneField?: string;
   moveExisting?: boolean;
+  // handoff
+  /** Avisa a equipe sem parar o robô: quem toca em um botão continua o fluxo até alguém responder. */
+  keepButtons?: boolean;
   // goTo
   flowId?: string;
 }

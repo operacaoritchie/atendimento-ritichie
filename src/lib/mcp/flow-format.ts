@@ -55,6 +55,7 @@ export const blockData = z.strictObject({
   nameField: text(40).optional().describe('lead: campo que guarda o nome.'),
   phoneField: text(40).optional().describe('lead, message com via template ou whatsapp: campo que guarda o telefone. No whatsapp, reconhece quem apagou o código.'),
   moveExisting: z.boolean().optional().describe('lead: mover quem já está no CRM para esta etapa.'),
+  keepButtons: z.boolean().optional().describe('handoff: avisa a equipe sem parar o robô; quem toca em um botão continua o fluxo até alguém da equipe responder. Sem isto, o robô para por 24 horas.'),
   flowId: text(60).optional().describe('goTo: id do fluxo de destino.'),
 });
 

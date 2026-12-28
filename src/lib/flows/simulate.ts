@@ -89,7 +89,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
       if (e.kind === 'blocked_window') note(sim.person.lastInboundAt ? 'Esta mensagem não sairia: passaram 24 horas desde a última mensagem da pessoa.' : 'Esta mensagem não sairia: quem só comentou recebe uma mensagem até responder.');
       if (e.kind === 'invalid') note('A resposta não está no formato pedido.');
       if (e.kind === 'failed') note(e.detail ?? 'Falhou.');
-      if (e.kind === 'handoff') note('O robô para e a conversa fica com a equipe.');
+      if (e.kind === 'handoff') note(flow.nodes.find((n) => n.id === e.nodeId)?.data.keepButtons ? 'A equipe é avisada. Os botões continuam funcionando até ela responder.' : 'O robô para e a conversa fica com a equipe.');
       if (e.kind === 'opted_out') note('A pessoa deixa de receber mensagens automáticas.');
     },
   };
@@ -98,7 +98,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
   const waiting = r.wait && flow.nodes.find((n) => n.id === r.wait!.nodeId);
   if (waiting && waiting.type === 'whatsapp') note(`Espera a pessoa chegar no WhatsApp por ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
   else if (r.wait?.waiting === 'time' && waiting) note(`Espera ${durationLabel(waiting.data.amount, waiting.data.unit)}.`);
-  if (!r.wait && !r.goTo && !r.handoff) note('Fim do fluxo.');
+  if (!r.wait && !r.goTo && !r.handoff && !r.callTeam) note('Fim do fluxo.');
   return {
     person: { ...sim.person, fields: r.fields, tagIds: r.tagIds, paused: r.handoff, optedOut: r.optedOut ?? sim.person.optedOut },
     vars: r.vars,

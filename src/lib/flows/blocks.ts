@@ -35,7 +35,7 @@ export const BLOCK_HELP: Record<NodeType, string> = {
   goTo: 'Continua em outro fluxo que esteja no ar.',
   setField: 'Guarda a última resposta da pessoa. Se for telefone ou e-mail, confere o formato.',
   tag: 'Coloca ou tira uma etiqueta.',
-  handoff: 'Para o robô nesta conversa por 24 horas e deixa com a equipe.',
+  handoff: 'Avisa a equipe e para o robô nesta conversa por 24 horas, ou só avisa e deixa os botões funcionando.',
   optOut: 'A pessoa deixa de receber mensagens automáticas.',
   lead: 'Cria o card no funil escolhido ou atualiza o card que já existe.',
 };
@@ -459,7 +459,7 @@ export function blockSummary(n: FlowNode, names: Names): string {
     case 'goTo':
       return names.flow(d.flowId) ?? 'Escolha o fluxo';
     case 'handoff':
-      return 'Robô para por 24 horas';
+      return d.keepButtons ? 'Avisa a equipe, botões continuam' : 'Robô para por 24 horas';
     case 'optOut':
       return 'Até escrever VOLTAR';
   }

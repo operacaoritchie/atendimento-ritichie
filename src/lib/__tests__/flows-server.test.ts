@@ -340,4 +340,40 @@ describe('robô chama a equipe', () => {
     await runDue(d.client, 'tk');
     expect(pushToTeam.mock.calls[0][2]).toMatchObject({ body: 'O robô passou a conversa para a equipe.' });
   });
+  describe('com os botões valendo', () => {
+    const keeps = flow({
+      nodes: [
+        node('t', 'trigger', { trigger: 'keyword', keywords: [{ value: 'curso', match: 'contains' }] }),
+        node('q', 'question', { messages: [{ text: 'Qual área?' }], options: [{ id: 'a', title: 'Outra área' }] }),
+        node('v', 'message', { messages: [{ text: 'Qual região?' }] }),
+        node('h', 'handoff', { keepButtons: true }),
+      ],
+      edges: [link('t', 'q'), link('q', 'v', 'opt:a'), link('q', 'h')],
+    });
+    const session = { id: 'S1', nodeId: 'q', waiting: 'reply', vars: {}, flow: keeps };
+    it('avisa a equipe, não para o robô e registra a frase que ele não entendeu', async () => {
+      const d = db([ok({ flows: [keeps], session })]);
+      await handleInbound(d.client, 'tk', event({ text: 'Moro BH' }));
+      expect(pushToTeam).toHaveBeenCalledTimes(1);
+      expect(d.committed()[0]).toMatchObject({ handoff: false, session: { status: 'done' } });
+      expect((d.committed()[0] as unknown as { events: { kind: string }[] }).events.map((x) => x.kind)).toEqual(expect.arrayContaining(['unknown', 'handoff']));
+    });
+    it('quem toca em um botão depois continua de onde parou', async () => {
+      const d = db([ok({ flows: [keeps], session: null })]);
+      expect(await handleInbound(d.client, 'tk', event({ text: 'Outra área', payload: `zf:${F}:q:a` }))).toBe('tapped');
+      expect(JSON.stringify(sent())).toContain('Qual região?');
+    });
+    it('o que ela escreve depois fica só com a equipe', async () => {
+      const d = db([ok({ flows: [keeps], session: null })]);
+      expect(await handleInbound(d.client, 'tk', event({ text: 'e tem estacionamento?' }))).toBe('ignored');
+      expect(sent()).toEqual([]);
+    });
+    it('também quando o prazo acaba', async () => {
+      const late = { ...keeps, edges: [link('q', 'h', 'timeout')] };
+      const d = db([], [{ person: person(), session: { ...session, flow: late } }]);
+      await runDue(d.client, 'tk');
+      expect(pushToTeam).toHaveBeenCalledTimes(1);
+      expect(d.committed()[0]).toMatchObject({ handoff: false });
+    });
+  });
 });

@@ -322,6 +322,7 @@ function MessageForm({ n, set, noMedia, whatsapp }: { n: FlowNode; set: (p: Flow
         <OptionsPreview d={d} platform={whatsapp ? 'whatsapp' : 'instagram'} />
       </fieldset>
       {n.type === 'question' && <Duration label="Quanto tempo esperar a resposta" optional data={d} onChange={set} />}
+      {n.type === 'question' && !!d.amount && <Note>Prazo que vence entre 21h e 8h espera até as 8h, para ninguém receber mensagem de madrugada.</Note>}
     </>
   );
 }
@@ -582,6 +583,15 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
             ))}
           </select>
         </Field>
+      )}
+      {n.type === 'handoff' && (
+        <>
+          <label className={check}>
+            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={!!d.keepButtons} onChange={(e) => set({ keepButtons: e.target.checked || undefined })} />
+            Deixar os botões funcionando até a equipe responder
+          </label>
+          <Note>{d.keepButtons ? 'A equipe é avisada na hora. Quem toca em um botão continua o fluxo, e o que a pessoa escreve fica com a equipe.' : 'O robô fica quieto nesta conversa por 24 horas, mesmo que a pessoa toque em um botão.'}</Note>
+        </>
       )}
       {n.type === 'optOut' && <Note>A pessoa volta a receber quando escrever VOLTAR.</Note>}
 

@@ -3,6 +3,7 @@ import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
+import { afterNight } from '@/lib/flows/night';
 import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import { type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import { teamCallPayload } from '@/lib/push';
@@ -245,6 +246,7 @@ const outcomeRow = (o: Outcome, sessionId: string | null) => ({
   removedTagIds: o.last!.removedTagIds,
   optedOut: o.last!.optedOut,
   handoff: o.last!.handoff,
+  callTeam: o.last!.callTeam,
   events: o.events,
   session: {
     id: sessionId,
@@ -408,7 +410,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
         events: [failure ? { ...at, kind: 'failed', detail: failure } : { ...at, kind: 'sent' }],
         // O prazo da pergunta recomeça: a pessoa acabou de receber o pedido.
         session: {
-          ...row, status: 'waiting', nodeId: session.nodeId, waiting: 'reply', wakeAt: ms ? new Date(Date.now() + ms).toISOString() : null,
+          ...row, status: 'waiting', nodeId: session.nodeId, waiting: 'reply', wakeAt: ms ? new Date(afterNight(Date.now() + ms, Date.now(), person.lastInboundAt)).toISOString() : null,
           vars: { ...session.vars, [MEDIA_AT]: new Date().toISOString() },
         },
       };
@@ -420,7 +422,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
         const vars: Record<string, string> = { ...session.vars, ...base, mensagem: optionTitle(session.flow, session.nodeId, event.text) ?? event.text };
         delete vars[MEDIA_AT];
         const o = await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false }, flows);
-        o.events.unshift(replyEvent(session.flow, session.nodeId, event.text, { handoff: o.last!.handoff, understood: o.understood }));
+        o.events.unshift(replyEvent(session.flow, session.nodeId, event.text, { handoff: o.last!.handoff || !!o.last!.callTeam, understood: o.understood }));
         result = outcomeRow(o, session.id);
         return (did = isQueued(o.last!) ? 'queued' : 'resumed');
       }
@@ -452,7 +454,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
   } finally {
     // Sempre solta a pessoa, mesmo se algo falhou no caminho.
     await commit(db, token, person, result);
-    if (result.handoff || tellTeam) await callTeam(db, token, person, event.text);
+    if (result.handoff || result.callTeam || tellTeam) await callTeam(db, token, person, event.text);
   }
 }
 
@@ -505,7 +507,7 @@ export async function runDue(db: SupabaseClient, token: string, limit = 5): Prom
         console.error('flows: relógio', err instanceof Error ? err.message : err);
       } finally {
         await commit(db, token, person, result)
-          .then(() => (result.handoff ? callTeam(db, token, person, '') : undefined))
+          .then(() => (result.handoff || result.callTeam ? callTeam(db, token, person, '') : undefined))
           .catch((err) => console.error('flows:', err));
       }
     }),

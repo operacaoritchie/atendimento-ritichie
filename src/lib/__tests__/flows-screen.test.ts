@@ -80,6 +80,15 @@ describe('testar sem enviar', () => {
     expect((await said(out, 'curso')).lines.at(-1)).toMatchObject({ text: expect.stringContaining('VOLTAR') });
     expect((await said(await said(out, 'voltar'), 'curso')).person.paused).toBe(true);
   });
+  it('equipe chamada com os botões valendo: o teste mostra e a conversa continua', async () => {
+    const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
+    const team = newBlock('handoff', { x: 0, y: 0 }, { keepButtons: true });
+    f.nodes.push(team);
+    f.edges = connect(f.edges, f.nodes[0].id, team.id);
+    const s = await simSay(f, startSim('instagram', 'IG'), { text: 'curso' }, names);
+    expect(s.person.paused).toBe(false);
+    expect(s.lines.at(-1)).toEqual({ from: 'note', text: 'A equipe é avisada. Os botões continuam funcionando até ela responder.' });
+  });
   it('avisa quando a palavra não começa o fluxo e deixa pular a espera', async () => {
     const f = graph(input({ template: 'blank', trigger: 'keyword', lead: null, tagId: undefined }));
     const wait = newBlock('delay', { x: 0, y: 0 }, { amount: 2, unit: 'hours' });
