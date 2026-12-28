@@ -1,4 +1,5 @@
-import { INVALID, replyTexts, TIMEOUT, TYPE_LABEL, type FlowCondition, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
+import { asksAgain } from './run';
+import { INVALID, replyTexts, RETRIES, TIMEOUT, TYPE_LABEL, type FlowCondition, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
 import { outputsOf } from './validate';
 
 /** O que a tela precisa saber de cada bloco: cor, ajuda, resumo, tamanho e valores iniciais. */
@@ -135,7 +136,7 @@ export function textLines(text: string, max = MAX_LINES): number {
 }
 
 const bubble = (text: string, max?: number): BodyPart => ({ kind: 'bubble', text: compact(text), lines: textLines(text, max) });
-const MEDIA: Record<string, string> = { image: 'Imagem', video: 'Vídeo', audio: 'Áudio' };
+const MEDIA: Record<string, string> = { image: 'Imagem', video: 'Vídeo', audio: 'Áudio', file: 'PDF' };
 const OP: Record<string, string> = { equals: 'é', notEquals: 'não é', contains: 'contém', exists: 'está preenchido', notExists: 'está vazio', gt: 'maior que', lt: 'menor que' };
 const FIELD: Record<string, string> = { message: 'Resposta', name: 'Nome', platform: 'Canal' };
 const PLATFORM: Record<string, string> = { instagram: 'Instagram', whatsapp: 'WhatsApp' };
@@ -155,13 +156,14 @@ export function blockBody(n: FlowNode, names?: Names): BodyPart[] {
   const summary = (): BodyPart => ({ kind: 'text', text: names ? blockSummary(n, names) : '…' });
   switch (n.type) {
     case 'trigger':
-      return [bubble(startsWith(d), 3), { ...summary(), kind: 'note' } as BodyPart];
+      return [bubble(startsWith(d), 3), ...(d.exclude?.length ? [{ kind: 'note' as const, text: `Menos: ${d.exclude.join(', ')}` }] : []), { ...summary(), kind: 'note' } as BodyPart];
     case 'message':
     case 'question': {
       if (n.type === 'message' && d.via === 'template')
         return d.template?.name ? [{ kind: 'note', text: `Modelo: ${d.template.name}` }, bubble(d.template.body || '…')] : [{ kind: 'empty', text: 'Escolha o modelo', lines: 1 }];
       const filled = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
-      const parts = filled.slice(0, MAX_MESSAGES).flatMap((m): BodyPart[] => [
+      const parts = filled.slice(0, MAX_MESSAGES).flatMap((m, i): BodyPart[] => [
+        ...(i && m.pause ? [{ kind: 'wait' as const, text: `Espera ${durationLabel(m.pause, 'seconds')}` }] : []),
         ...(m.text?.trim() ? [bubble(m.text)] : []),
         ...(m.mediaUrl ? [{ kind: 'media' as const, text: MEDIA[m.mediaType ?? 'image'] }] : []),
       ]);
@@ -188,7 +190,10 @@ export function blockBody(n: FlowNode, names?: Names): BodyPart[] {
     case 'split':
       return [{ kind: 'text', text: 'Divide as pessoas' }];
     case 'setField':
-      return [{ kind: 'text', text: d.fieldLabel || d.field ? `Campo: ${d.fieldLabel || d.field}` : 'Escolha o campo' }];
+      return [
+        { kind: 'text', text: d.fieldLabel || d.field ? `Campo: ${d.fieldLabel || d.field}` : 'Escolha o campo' },
+        ...(asksAgain(d) ? [{ kind: 'note' as const, text: `Pede de novo até ${d.retries || RETRIES} ${(d.retries || RETRIES) === 1 ? 'vez' : 'vezes'}` }] : []),
+      ];
     default:
       return [summary()];
   }

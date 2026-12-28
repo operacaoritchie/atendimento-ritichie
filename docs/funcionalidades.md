@@ -102,6 +102,10 @@ Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "No
 - **Cartões:** cada bloco tem a cor e o ícone do assunto e mostra o conteúdo: o texto da mensagem (até 6 linhas), a mídia, os botões, as regras da condição. Cada botão tem a própria saída. Fluxo com mais de 6 blocos ganha um mapa no canto (só no computador).
 - **Fluxo grande** abre no começo, em tamanho de leitura. Desenho feito com o cartão antigo, menor, abre já com espaço entre os blocos; isso só é gravado se a pessoa mudar algo.
 - **Blocos:** Mensagem, Pergunta, Guardar resposta, Condição, Esperar, Etiqueta, Chamar atendente, Lead no Zerncrm, Responder comentário, Teste A/B, Ir para outro fluxo e Parar de receber.
+- **Pedir de novo:** em Guardar resposta com formato (telefone, e-mail, número ou CPF), um texto opcional para quando a resposta vem errada, de 1 a 5 vezes (padrão 2). O prazo é o da pergunta. Depois disso, segue por "Não é válido". Sem o texto, sai direto por ali.
+- **Pausa entre mensagens:** de 1 a 10 segundos antes de cada mensagem do bloco, a partir da segunda. A soma por rodada vai até 30 segundos.
+- **PDF:** vai como arquivo no WhatsApp e como link no texto no Instagram, que não recebe arquivo.
+- **Palavras que não ativam:** a mensagem ou o comentário com uma delas não começa aquele fluxo; outro fluxo ainda pode atender.
 - **Começos:** palavra em comentário, palavra na mensagem, primeira mensagem ou qualquer mensagem.
 - **As linhas do quadro** dão a volta nos blocos: nenhuma passa por trás de outro bloco e parece terminar no lugar errado.
 - **Testar** conversa com o desenho da tela, sem enviar nem gravar nada.

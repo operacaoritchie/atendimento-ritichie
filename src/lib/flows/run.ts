@@ -3,8 +3,10 @@ import { nextNode, optionPayload } from './match';
 import {
   durationMs,
   INVALID,
+  MAX_PAUSE,
   optionHandle,
   replyTexts,
+  RETRIES,
   TIMEOUT,
   type FlowCondition,
   type FlowEvent,
@@ -88,9 +90,38 @@ const WINDOW_MS = 24 * 3_600_000;
 /** Espera curta roda na hora; a longa vai para o relógio, que confere de minuto em minuto. */
 const INLINE_MS = 20_000;
 
+/** Soma das pausas entre mensagens em uma rodada. O banco solta a pessoa em 90 segundos: a conversa não pode passar disso. */
+const PAUSE_BUDGET_MS = 30_000;
+const GAP_MS = 700;
+/** Quantas vezes o robô já pediu de novo neste bloco. */
+const triesKey = (nodeId: string) => `tentativas:${nodeId}`;
+export const asksAgain = (d: Pick<FlowNodeData, 'fieldType' | 'retryText'>): boolean => !!d.retryText?.trim() && !!d.fieldType && d.fieldType !== 'text';
+
+/** A pergunta que trouxe a resposta até este bloco, mesmo com condições no meio. */
+function askerOf(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string): FlowNode | null {
+  const seen = new Set([nodeId]);
+  const queue = [nodeId];
+  for (const id of queue)
+    for (const e of flow.edges) {
+      if (e.target !== id || e.sourceHandle === TIMEOUT || seen.has(e.source)) continue;
+      seen.add(e.source);
+      const node = flow.nodes.find((n) => n.id === e.source);
+      if (node?.type === 'question') return node;
+      queue.push(e.source);
+    }
+  return null;
+}
+/** Prazo para responder, em milissegundos. Quem pede de novo usa o prazo da pergunta. Zero: sem prazo. */
+export function answerDeadline(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string): number {
+  const node = flow.nodes.find((n) => n.id === nodeId);
+  const asker = node?.type === 'setField' ? askerOf(flow, nodeId) : node;
+  return asker?.type === 'question' ? durationMs(asker.data.amount, asker.data.unit) : 0;
+}
+
 /** A pergunta espera texto: tem opções, ou a resposta vai ser guardada. Pergunta que pede uma foto para a equipe fica de fora. */
 export function needsText(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string): boolean {
   const node = flow.nodes.find((n) => n.id === nodeId);
+  if (node?.type === 'setField') return true;
   if (node?.type !== 'question') return false;
   return (node.data.options ?? []).some((o) => o.title.trim()) || nextNode(flow, nodeId)?.type === 'setField';
 }
@@ -200,6 +231,8 @@ export const waitsForOption = (flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId:
 function parts(platform: FlowPerson['platform'], m: OutMessage): OutMessage[] {
   const { mediaUrl, mediaType, ...rest } = m;
   if (!mediaUrl) return [rest];
+  // O Instagram não recebe arquivo: vai o link.
+  if (platform === 'instagram' && mediaType === 'file') return [{ ...rest, text: [m.text, mediaUrl].filter((t) => t?.trim()).join('\n') }];
   const media: OutMessage = { mediaUrl, ...(mediaType ? { mediaType } : {}) };
   const taps = !!m.quickReplies?.length || !!m.buttons?.some((b) => !b.url);
   const split = platform === 'instagram' ? !!(m.text?.trim() || m.buttons?.length || taps) : taps || m.buttons?.length === 1;
@@ -286,6 +319,7 @@ export async function runFlow(input: {
   /** Parte do bloco que está saindo. Só o bloco que estava na fila começa do meio. */
   let part = 0;
   let queued = false;
+  let pauseLeft = PAUSE_BUDGET_MS;
   const leaveQueue = () => {
     part = 0;
     queued = false;
@@ -318,24 +352,29 @@ export async function runFlow(input: {
           }
           const options = (d.options ?? []).filter((o) => o.title.trim());
           const messages = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
-          const queue: OutMessage[] = [];
-          for (const [i, m] of messages.entries()) {
+          const queue: { message: OutMessage; wait: number }[] = [];
+          for (const [i, { pause, ...m }] of messages.entries()) {
             const msg: OutMessage = { ...m, text: m.text ?? '' };
             if (i === messages.length - 1 && options.length) {
               const quick = d.optionStyle === 'quick' && options.every((o) => !o.url);
               if (quick) msg.quickReplies = options.map((o) => ({ title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
               else msg.buttons = options.map((o) => (o.url ? { title: o.title, url: o.url } : { title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
             }
-            queue.push(...parts(person.platform, msg));
+            const wait = pause ? Math.min(MAX_PAUSE, pause) * 1000 : GAP_MS;
+            queue.push(...parts(person.platform, msg).map((message, j) => ({ message, wait: j ? GAP_MS : wait })));
           }
           for (let i = part; i < queue.length; i++) {
-            if (i > part) await deps.sleep(700);
+            if (i > part) {
+              const ms = Math.min(queue[i].wait, Math.max(GAP_MS, pauseLeft));
+              pauseLeft -= ms;
+              await deps.sleep(ms);
+            }
             part = i;
-            await deliver(n, queue[i]);
+            await deliver(n, queue[i].message);
           }
           if (n.type === 'question' || waitsForOption(flow, n.id)) {
             leaveQueue();
-            const ms = n.type === 'question' ? durationMs(d.amount, d.unit) : 0;
+            const ms = answerDeadline(flow, n.id);
             out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? new Date(deps.now() + ms).toISOString() : null };
             return out;
           }
@@ -380,10 +419,21 @@ export async function runFlow(input: {
         }
         case 'setField': {
           const value = parseField(d.fieldType, out.vars.mensagem ?? '');
+          const tries = Number(out.vars[triesKey(n.id)] ?? 0);
           if (value === null) {
-            log('invalid', n.id);
+            if (!queued) log('invalid', n.id);
+            if (asksAgain(d) && tries < (d.retries || RETRIES)) {
+              await deliver(n, { text: d.retryText! });
+              out.vars[triesKey(n.id)] = String(tries + 1);
+              leaveQueue();
+              const ms = answerDeadline(flow, n.id);
+              out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? new Date(deps.now() + ms).toISOString() : null };
+              return out;
+            }
             handle = INVALID;
-          } else if (d.field) {
+          }
+          delete out.vars[triesKey(n.id)];
+          if (value !== null && d.field) {
             out.fields[d.field] = value;
             out.understood = true;
           }
@@ -481,11 +531,13 @@ export function resumeFrom(
   if (!reply) {
     // A mensagem deste bloco estava na fila: ele continua de onde parou.
     if (wait.vars?.[QUEUED_AT]?.startsWith(`${node.id}:`)) return { start: node, timedOut: false };
-    return wait.waiting === 'time'
-      ? { start: nextNode(flow, node.id), timedOut: false }
-      : { start: nextNode(flow, node.id, TIMEOUT), timedOut: true };
+    if (wait.waiting === 'time') return { start: nextNode(flow, node.id), timedOut: false };
+    const asker = node.type === 'setField' ? askerOf(flow, node.id) : node;
+    return { start: asker && nextNode(flow, asker.id, TIMEOUT), timedOut: true };
   }
   if (wait.waiting === 'time') return null;
+  // O robô pediu de novo: o mesmo bloco confere a resposta nova.
+  if (node.type === 'setField') return { start: node, timedOut: false };
   if (node.type === 'message' || waitsForOption(flow, node.id)) {
     const picked = pickedOption(flow, node.id, reply.text);
     const branch = picked && nextNode(flow, node.id, optionHandle(picked));

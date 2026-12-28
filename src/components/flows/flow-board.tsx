@@ -19,7 +19,7 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { AlertTriangle, AudioLines, Clock, ExternalLink, Image as ImageIcon, Video } from 'lucide-react';
+import { AlertTriangle, AudioLines, Clock, ExternalLink, FileText, Image as ImageIcon, Video } from 'lucide-react';
 import { BLOCK_ICON } from '@/components/flows/block-icon';
 import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, HEAD_H, hasRows, LINE_H, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type NodeType } from '@/lib/flows/types';
@@ -54,7 +54,7 @@ const DOT_ON = '!border-[3px] !border-[var(--chat-surface)] !bg-[var(--flow-gold
 const DOT_OFF = '!border-[3px] !border-[var(--flow-gold)] !bg-[var(--chat-surface)]';
 const outKey = (node: string, handle?: string | null) => `${node}|${handle ?? ''}`;
 
-const MEDIA_ICON: Record<string, typeof ImageIcon> = { Imagem: ImageIcon, Vídeo: Video, Áudio: AudioLines };
+const MEDIA_ICON: Record<string, typeof ImageIcon> = { Imagem: ImageIcon, Vídeo: Video, Áudio: AudioLines, PDF: FileText };
 
 /** Uma parte do conteúdo. A altura é a mesma que as linhas do quadro usam. */
 function Part({ part }: { part: BodyPart }) {

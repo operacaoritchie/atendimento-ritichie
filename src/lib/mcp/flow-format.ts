@@ -3,7 +3,7 @@ import { BLOCK_W, blockHeight, blockSummary, blockTitle, cleanEdges, COL_GAP, co
 import { fieldSlug } from '@/lib/flows/fields';
 import { forChannel, LIST_BUTTON, WA_BUTTONS } from '@/lib/flows/message';
 import type { OutMessage } from '@/lib/flows/run';
-import { TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType } from '@/lib/flows/types';
+import { MAX_PAUSE, MAX_RETRIES, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
 import { McpToolError } from './tools';
 
@@ -17,7 +17,8 @@ export const blockData = z.strictObject({
   trigger: z.enum(['comment', 'keyword', 'first', 'any']).optional().describe('trigger: começa por palavra em comentário, palavra na mensagem, primeira mensagem ou qualquer mensagem.'),
   accountId: text(100).optional().describe('trigger: conta do Instagram ou do WhatsApp (id em opcoes_para_fluxos).'),
   keywords: z.array(z.strictObject({ value: text(80), match: z.enum(['contains', 'exact', 'startsWith']) })).max(30).optional().describe('trigger: palavras. Maiúscula e acento não importam.'),
-  messages: z.array(z.strictObject({ text: text(1000).optional(), mediaUrl: text(2000).optional(), mediaType: z.enum(['image', 'video', 'audio']).optional() })).max(10).optional().describe('message e question: mensagens, na ordem.'),
+  exclude: z.array(text(80)).max(30).optional().describe('trigger: palavras que não ativam; a mensagem ou o comentário com uma delas não começa o fluxo.'),
+  messages: z.array(z.strictObject({ text: text(1000).optional(), mediaUrl: text(2000).optional(), mediaType: z.enum(['image', 'video', 'audio', 'file']).optional(), pause: z.number().int().min(0).max(MAX_PAUSE).optional() })).max(10).optional().describe('message e question: mensagens, na ordem. mediaType file é PDF (no Instagram vai como link). pause: segundos de espera antes da mensagem, a partir da segunda.'),
   options: z.array(z.strictObject({ id: text(40).optional(), title: text(20), url: text(2000).optional() })).max(13).optional()
     .describe('message e question: opções de tocar, até 20 letras. Com url, abre um link; sem url, tem a sua própria saída. No WhatsApp: até 3 viram botões, de 4 a 10 viram lista, e um link sozinho vira botão.'),
   optionStyle: z.enum(['buttons', 'quick']).optional().describe('message e question: buttons (até 3) ou quick (respostas rápidas do Instagram, até 13, ou lista do WhatsApp, até 10). Sem isto, é escolhido pela quantidade.'),
@@ -40,6 +41,8 @@ export const blockData = z.strictObject({
   field: text(40).optional().describe('setField: código do campo. Sem isto, sai do fieldLabel.'),
   fieldLabel: text(60).optional().describe('setField: nome do campo. É assim que a resposta aparece no card.'),
   fieldType: z.enum(['text', 'phone', 'email', 'number', 'cpf']).optional().describe('setField: tipo; fora de text, o formato é conferido e existe a saída invalid.'),
+  retryText: text(1000).optional().describe('setField com formato conferido: o que dizer para pedir de novo quando a resposta não vale. Sem isto, sai direto por invalid.'),
+  retries: z.number().int().min(1).max(MAX_RETRIES).optional().describe('setField: quantas vezes pedir de novo antes de sair por invalid (padrão 2).'),
   tagId: text(60).optional().describe('tag: id da etiqueta.'),
   remove: z.boolean().optional().describe('tag: tirar em vez de colocar.'),
   stageId: text(60).optional().describe('lead: id da etapa em andamento.'),

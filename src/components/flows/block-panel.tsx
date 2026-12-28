@@ -11,13 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTeam } from '@/hooks/useCrm';
 import { accountLabel, type FlowContext } from '@/hooks/useFlows';
-import { BLOCK_HELP, blockTitle, newId } from '@/lib/flows/blocks';
+import { BLOCK_HELP, blockTitle, durationLabel, newId } from '@/lib/flows/blocks';
 import { fieldSlug } from '@/lib/flows/fields';
 import { WA_BUTTONS, WA_LIST } from '@/lib/flows/message';
 import { momentsOf } from '@/lib/flows/moment';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
-import { MAX_REPLIES, TYPE_LABEL, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
+import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, TYPE_LABEL, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
 import { outputsOf, type FlowIssue } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
 
@@ -109,6 +109,7 @@ function ReplyForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void
 function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) => void; ctx: FlowContext }) {
   // O texto digitado fica na tela como está; a lista de palavras sai dele.
   const [words, setWords] = useState((d.keywords ?? []).map((k) => k.value).join(', '));
+  const [not, setNot] = useState((d.exclude ?? []).join(', '));
   const kind = d.trigger ?? 'keyword';
   const match = d.keywords?.[0]?.match ?? 'contains';
   const platform = ctx.accounts.find((a) => a._id === d.accountId)?.platform;
@@ -169,6 +170,18 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
           </Field>
         </>
       )}
+      <Field label="Palavras que não ativam (opcional)" hint="Separe por vírgula. Se a mensagem tiver uma delas, este fluxo não começa. Exemplo: cancelar, já fiz.">
+        <Input
+          className={inputClass}
+          autoComplete="off"
+          value={not}
+          onChange={(e) => {
+            setNot(e.target.value);
+            const list = parseWords(e.target.value).map((k) => k.value);
+            set({ exclude: list.length ? list : undefined });
+          }}
+        />
+      </Field>
     </>
   );
 }
@@ -186,12 +199,24 @@ function MessageForm({ n, set, noMedia, whatsapp }: { n: FlowNode; set: (p: Flow
     <>
       {messages.map((m, i) => (
         <Row key={i} label="Tirar esta mensagem" onRemove={messages.length > 1 ? () => set({ messages: drop(messages, i) }) : undefined}>
+          {i > 0 && (
+            <Field label="Antes desta mensagem" className="pr-8">
+              <select className={fieldClass} value={m.pause ?? 0} onChange={(e) => set({ messages: put(messages, i, { pause: Number(e.target.value) || undefined }) })}>
+                <option value={0}>Sem pausa</option>
+                {Array.from({ length: MAX_PAUSE }, (_x, s) => (
+                  <option key={s} value={s + 1}>
+                    Esperar {durationLabel(s + 1, 'seconds')}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <TextField label={messages.length > 1 ? `Texto ${i + 1}` : n.type === 'question' ? 'Texto da pergunta' : 'Texto enviado'} value={m.text ?? ''} onChange={(text) => set({ messages: put(messages, i, { text }) })} />
           {m.mediaUrl === undefined && noMedia ? (
-            <p className="text-[13px] text-muted-foreground">Imagem, vídeo e áudio liberam depois que a pessoa responder.</p>
+            <p className="text-[13px] text-muted-foreground">Imagem, vídeo, áudio e PDF liberam depois que a pessoa responder.</p>
           ) : m.mediaUrl === undefined ? (
             <Button type="button" variant="ghost" size="sm" className="-ml-2 h-9 text-muted-foreground" onClick={() => set({ messages: put(messages, i, { mediaUrl: '', mediaType: 'image' }) })}>
-              <Plus /> Imagem, vídeo ou áudio
+              <Plus /> Imagem, vídeo, áudio ou PDF
             </Button>
           ) : (
             <div className="space-y-2">
@@ -200,9 +225,10 @@ function MessageForm({ n, set, noMedia, whatsapp }: { n: FlowNode; set: (p: Flow
                   <option value="image">Imagem</option>
                   <option value="video">Vídeo</option>
                   <option value="audio">Áudio</option>
+                  <option value="file">PDF</option>
                 </select>
               </Field>
-              <Field label="Endereço do arquivo" hint="Precisa ser um link público, que abra sem senha.">
+              <Field label="Endereço do arquivo" hint={m.mediaType === 'file' && !whatsapp ? 'Link público, que abra sem senha. O Instagram não recebe PDF: lá vai o link no texto.' : 'Precisa ser um link público, que abra sem senha.'}>
                 <Input className={inputClass} type="url" placeholder="https://" value={m.mediaUrl} onChange={(e) => set({ messages: put(messages, i, { mediaUrl: e.target.value }) })} />
               </Field>
               <Button type="button" variant="ghost" size="sm" className="-ml-2 h-9 text-muted-foreground" onClick={() => set({ messages: put(messages, i, { mediaUrl: undefined, mediaType: undefined }) })}>
@@ -364,7 +390,25 @@ function FieldForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void
           <option value="cpf">CPF</option>
         </select>
       </Field>
-      {d.fieldType && d.fieldType !== 'text' && <Note>Resposta fora do formato sai por “Não é válido”. Ligue essa saída a uma pergunta para pedir de novo.</Note>}
+      {d.fieldType && d.fieldType !== 'text' && (
+        <>
+          <Field label="Se vier errado, pedir de novo com (opcional)" hint="Exemplo: Não consegui ler o número. Me manda com o DDD?">
+            <textarea className={areaClass} rows={3} maxLength={1000} value={d.retryText ?? ''} onChange={(e) => set({ retryText: e.target.value || undefined })} />
+          </Field>
+          {d.retryText?.trim() && (
+            <Field label="Quantas vezes pedir de novo">
+              <select className={fieldClass} value={d.retries || RETRIES} onChange={(e) => set({ retries: Number(e.target.value) })}>
+                {Array.from({ length: MAX_RETRIES }, (_x, i) => (
+                  <option key={i} value={i + 1}>
+                    {i ? `${i + 1} vezes` : '1 vez'}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Note>{d.retryText?.trim() ? 'Se ainda vier errado depois disso, a pessoa segue por “Não é válido”.' : 'Sem esse texto, resposta fora do formato sai direto por “Não é válido”.'}</Note>
+        </>
+      )}
     </>
   );
 }

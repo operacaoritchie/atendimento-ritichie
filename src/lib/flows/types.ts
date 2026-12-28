@@ -33,8 +33,16 @@ export interface FlowOption {
 export interface FlowMessage {
   text?: string;
   mediaUrl?: string;
-  mediaType?: 'image' | 'video' | 'audio';
+  /** file: PDF. */
+  mediaType?: 'image' | 'video' | 'audio' | 'file';
+  /** Segundos de espera antes desta mensagem. A primeira do bloco não espera. */
+  pause?: number;
 }
+
+export const MAX_PAUSE = 10;
+/** Quantas vezes o robô pede de novo quando ninguém escolheu. */
+export const RETRIES = 2;
+export const MAX_RETRIES = 5;
 
 export interface FlowCondition {
   /** message, name, platform, tag, follows (segue a conta no Instagram) ou field:<campo>. */
@@ -85,6 +93,8 @@ export interface FlowNodeData {
   trigger?: TriggerKind;
   accountId?: string;
   keywords?: { value: string; match: MatchType }[];
+  /** Mensagem ou comentário com uma destas palavras não começa o fluxo. */
+  exclude?: string[];
   /** Só no começo por comentário. Sem nada: qualquer publicação. */
   posts?: FlowPost[];
   // message, question
@@ -110,6 +120,9 @@ export interface FlowNodeData {
   field?: string;
   fieldLabel?: string;
   fieldType?: FieldType;
+  /** O que dizer quando a resposta não é do formato. Vazio: sai direto por “Não é válido”. */
+  retryText?: string;
+  retries?: number;
   // tag
   tagId?: string;
   remove?: boolean;

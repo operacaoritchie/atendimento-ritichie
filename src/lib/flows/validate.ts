@@ -85,6 +85,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (kind === 'keyword' && !words.length) add('error', 'Escreva a palavra que começa o fluxo.', n);
         if (kind === 'comment' && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
         if (kind === 'comment' && d.posts && !d.posts.length) add('error', 'Marque pelo menos um post, ou escolha “Todos os posts”.', n);
+        for (const k of words) if (d.exclude?.some((x) => plain(x) === plain(k.value))) add('warning', `A palavra “${k.value}” está nas duas listas: ela nunca começa o fluxo.`, n);
         if (!nextNode({ nodes, edges }, n.id)) add('error', 'O começo do fluxo não está ligado a nenhum bloco.', n);
         const platform = known.accounts.find((a) => a.id === d.accountId)?.platform;
         if (kind === 'comment' && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
@@ -178,6 +179,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if ((d.paths ?? []).reduce((s, p) => s + p.weight, 0) !== 100) add('error', 'A soma dos caminhos do teste A/B precisa dar 100%.', n);
         break;
       case 'setField':
+        if ((d.retryText ?? '').length > 1000) add('error', `“${nodeName(n)}”: o texto passa de 1.000 letras.`, n);
         if (!d.field) add('error', 'Dê um nome ao campo que guarda a resposta.', n);
         else {
           const past = before(edges, n.id);

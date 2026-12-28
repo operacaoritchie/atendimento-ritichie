@@ -31,6 +31,10 @@ export function keywordHit(data: FlowNodeData, text: string): boolean {
   });
 }
 
+/** Uma das palavras que não devem ativar este começo está na mensagem. */
+const isExcluded = (data: FlowNodeData, text: string): boolean =>
+  !!data.exclude?.length && keywordHit({ keywords: data.exclude.map((value) => ({ value, match: 'contains' })) }, text);
+
 const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
   e.kind === 'comment' ? ['comment'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
 
@@ -53,6 +57,7 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
           (kind !== 'comment' || (forPost ? onPost(n) : !n.data.posts)) &&
           (n.data.trigger ?? 'keyword') === kind &&
           (!n.data.accountId || n.data.accountId === event.accountId) &&
+          !isExcluded(n.data, event.text) &&
           // Comentário sem palavra escolhida responde a qualquer comentário.
           (kind === 'first' || kind === 'any' || (kind !== 'keyword' && !n.data.keywords?.length) || keywordHit(n.data, event.text)),
       );

@@ -2,8 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
-import { FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
-import { durationMs, type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
+import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
+import { type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import { teamCallPayload } from '@/lib/push';
 import { pushToTeam } from '@/lib/server/push-team';
 import { zernioFetch } from '@/lib/server/zernio';
@@ -300,8 +300,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
       }
       const failure = await insist(() => depsFor(db, token, person, () => session.flow).send({ text: MEDIA_REPLY }))
         .then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err)));
-      const node = session.flow.nodes.find((n) => n.id === session.nodeId);
-      const ms = durationMs(node?.data.amount, node?.data.unit);
+      const ms = answerDeadline(session.flow, session.nodeId);
       result = {
         events: [failure ? { ...at, kind: 'failed', detail: failure } : { ...at, kind: 'sent' }],
         // O prazo da pergunta recomeça: a pessoa acabou de receber o pedido.

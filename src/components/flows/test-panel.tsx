@@ -66,7 +66,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             <div key={i} className="max-w-[85%] space-y-1.5">
               {l.public && <p className="text-xs text-muted-foreground">Resposta no comentário</p>}
               <div className="w-fit rounded-xl rounded-bl-sm border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 py-2 text-sm whitespace-pre-wrap">
-                {l.message.mediaUrl && <span className="block text-xs text-muted-foreground">{{ image: 'Imagem', video: 'Vídeo', audio: 'Áudio' }[l.message.mediaType ?? 'image']}</span>}
+                {l.message.mediaUrl && <span className="block text-xs text-muted-foreground">{{ image: 'Imagem', video: 'Vídeo', audio: 'Áudio', file: 'PDF' }[l.message.mediaType ?? 'image']}</span>}
                 {l.message.text}
               </div>
               {l.message.as === 'list' && (
