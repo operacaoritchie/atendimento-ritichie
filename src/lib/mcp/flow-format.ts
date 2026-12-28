@@ -14,7 +14,7 @@ const text = (max: number) => z.string().max(max);
 /** Campo desconhecido é recusado: um nome errado não pode sumir calado. */
 export const blockData = z.strictObject({
   label: text(80).optional().describe('Nome do bloco no quadro.'),
-  trigger: z.enum(['comment', 'keyword', 'first', 'any']).optional().describe('trigger: começa por palavra em comentário, palavra na mensagem, primeira mensagem ou qualquer mensagem.'),
+  trigger: z.enum(['comment', 'live', 'keyword', 'first', 'any']).optional().describe('trigger: começa por palavra em comentário de post (comment), em comentário de live (live), palavra na mensagem, primeira mensagem ou qualquer mensagem.'),
   accountId: text(100).optional().describe('trigger: conta do Instagram ou do WhatsApp (id em opcoes_para_fluxos).'),
   keywords: z.array(z.strictObject({ value: text(80), match: z.enum(['contains', 'exact', 'startsWith']) })).max(30).optional().describe('trigger: palavras. Maiúscula e acento não importam.'),
   exclude: z.array(text(80)).max(30).optional().describe('trigger: palavras que não ativam; a mensagem ou o comentário com uma delas não começa o fluxo.'),

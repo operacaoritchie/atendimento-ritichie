@@ -402,6 +402,8 @@ function startsWith(d: FlowNodeData): string {
   switch (d.trigger ?? 'keyword') {
     case 'comment':
       return w ? `Comentou ${w}` : 'Comentou qualquer coisa';
+    case 'live':
+      return w ? `Comentou ${w} na live` : 'Comentou qualquer coisa na live';
     case 'first':
       return 'Primeira mensagem';
     case 'any':

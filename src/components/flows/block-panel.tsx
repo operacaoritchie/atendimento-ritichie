@@ -128,7 +128,7 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
           {d.accountId && !platform && <option value={d.accountId}>Conta que não está mais conectada</option>}
         </select>
       </Field>
-      <Field label="Gatilho">
+      <Field label="Gatilho" hint={kind === 'live' ? 'O robô chama no Direct quem comentar enquanto a live está no ar. Em live não há resposta pública.' : undefined}>
         <select className={fieldClass} value={kind} onChange={(e) => set({ trigger: e.target.value as TriggerKind, posts: undefined })}>
           {TRIGGERS.filter((t) => !t.platform || platform !== 'whatsapp' || t.value === kind).map((t) => (
             <option key={t.value} value={t.value}>

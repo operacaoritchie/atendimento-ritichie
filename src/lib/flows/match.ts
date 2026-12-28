@@ -36,7 +36,8 @@ const isExcluded = (data: FlowNodeData, text: string): boolean =>
   !!data.exclude?.length && keywordHit({ keywords: data.exclude.map((value) => ({ value, match: 'contains' })) }, text);
 
 const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
-  e.kind === 'comment' ? ['comment'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
+  // Live e post não se misturam: um fluxo de post não dispara em toda live, nem o contrário.
+  e.kind === 'comment' ? [e.live ? 'live' : 'comment'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
 
 export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean): FlowEntry | null {
   const tapped = event.kind === 'message' ? readPayload(event.payload) : null;

@@ -8,7 +8,7 @@ import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
 /** Botão "Testar": roda o fluxo com o motor de verdade, mas sem enviar, gravar ou chamar nada de fora. */
 
 export type SimLine =
-  | { from: 'person' | 'comment'; text: string }
+  | { from: 'person' | 'comment'; text: string; live?: true }
   | { from: 'robot'; message: OutMessage; public?: boolean }
   | { from: 'note'; text: string };
 
@@ -96,20 +96,21 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
 }
 
 /** A pessoa escreveu, comentou ou tocou em um botão. */
-export async function simSay(flow: FlowGraph, sim: SimState, said: { text: string; payload?: string; kind?: FlowInbound['kind'] }, names: SimNames): Promise<SimState> {
+export async function simSay(flow: FlowGraph, sim: SimState, said: { text: string; payload?: string; kind?: FlowInbound['kind']; live?: boolean }, names: SimNames): Promise<SimState> {
   const kind = said.kind ?? 'message';
+  const live = kind === 'comment' && said.live ? { live: true as const } : {};
   const at = new Date(Date.now() + sim.ahead).toISOString();
   // O comentário do teste é em um dos posts marcados, para o fluxo começar.
   const postId = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'comment')?.data.posts?.[0]?.id ?? 'teste';
   const event: FlowInbound = {
     eventId: null, kind, accountId: sim.person.accountId, conversationId: 'teste', platform: sim.person.platform,
-    username: null, name: null, phone: null, text: said.text, payload: said.payload ?? null, at, ...(kind === 'comment' ? { postId } : {}),
+    username: null, name: null, phone: null, text: said.text, payload: said.payload ?? null, at, ...(kind === 'comment' ? { postId } : {}), ...live,
   };
   const first = kind === 'message' && !sim.person.lastInboundAt;
   const next: SimState = {
     ...sim,
     person: kind === 'message' ? { ...sim.person, lastInboundAt: at } : sim.person,
-    lines: [...sim.lines, { from: kind === 'message' ? 'person' : 'comment', text: said.text }],
+    lines: [...sim.lines, { from: kind === 'message' ? 'person' : 'comment', text: said.text, ...live }],
   };
   const note = (text: string): SimState => ({ ...next, lines: [...next.lines, { from: 'note', text }] });
   // As mesmas regras do envio de verdade: PARAR, VOLTAR e a pausa quando a equipe assume.
@@ -121,7 +122,7 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
   if (sim.person.optedOut && BACK_WORDS.has(word)) return { ...note('A pessoa volta a receber mensagens automáticas.'), person: { ...next.person, optedOut: false } };
   if (sim.person.optedOut) return note('A pessoa pediu para sair: o robô não responde até ela escrever VOLTAR.');
   if (sim.person.paused) return note('A conversa está com a equipe: o robô não responde.');
-  const base = { mensagem: said.text, ...(kind === 'message' ? {} : { comentario_id: 'teste', post_id: 'teste', comentario: said.text }) };
+  const base = { mensagem: said.text, ...(kind === 'message' ? {} : { comentario_id: 'teste', post_id: 'teste', comentario: said.text, ...(live.live ? { comentario_live: '1' } : {}) }) };
   const entry = findEntry([flow], event, first);
   if (sim.wait && kind === 'message' && entry?.handle === undefined) {
     const back = resumeFrom(flow, sim.wait, { text: said.text });

@@ -3,7 +3,7 @@ import { nextNode } from './match';
 import { WA_BUTTONS, WA_LIST } from './message';
 import { before, momentsOf } from './moment';
 import { waitsForOption } from './run';
-import { INVALID, MAX_REPLIES, replyTexts, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
+import { INVALID, MAX_REPLIES, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /** Confere o fluxo antes de publicar. Erro impede; aviso só alerta. */
 export interface FlowIssue {
@@ -66,7 +66,15 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
     for (const e of edges) if (e.source === id) queue.push(e.target);
   }
   const fieldsSet = new Set(nodes.filter((n) => n.type === 'setField' && n.data.field).map((n) => n.data.field!));
-  const fromComment = triggers.length > 0 && triggers.every((t) => t.data.trigger === 'comment');
+  const fromComment = triggers.length > 0 && triggers.every((t) => startsByComment(t.data.trigger));
+  // Em live não há resposta pública: só conta quem comentou em um post.
+  const onPost = new Set<string>();
+  const spread = (id: string) => {
+    if (onPost.has(id)) return;
+    onPost.add(id);
+    for (const e of edges) if (e.source === id) spread(e.target);
+  };
+  for (const t of triggers) if (t.data.trigger === 'comment') spread(t.id);
 
   const onlyWhatsapp = triggers.length > 0 && triggers.every((t) => known.accounts.find((a) => a.id === t.data.accountId)?.platform === 'whatsapp');
 
@@ -83,12 +91,12 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         const kind = d.trigger ?? 'keyword';
         const words = (d.keywords ?? []).filter((k) => k.value.trim());
         if (kind === 'keyword' && !words.length) add('error', 'Escreva a palavra que começa o fluxo.', n);
-        if (kind === 'comment' && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
+        if (startsByComment(kind) && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
         if (kind === 'comment' && d.posts && !d.posts.length) add('error', 'Marque pelo menos um post, ou escolha “Todos os posts”.', n);
         for (const k of words) if (d.exclude?.some((x) => plain(x) === plain(k.value))) add('warning', `A palavra “${k.value}” está nas duas listas: ela nunca começa o fluxo.`, n);
         if (!nextNode({ nodes, edges }, n.id)) add('error', 'O começo do fluxo não está ligado a nenhum bloco.', n);
         const platform = known.accounts.find((a) => a.id === d.accountId)?.platform;
-        if (kind === 'comment' && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
+        if (startsByComment(kind) && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
         if ((kind === 'any' || kind === 'first') && platform !== 'instagram')
           add('warning', 'Este começo também responde a quem chega por anúncio no WhatsApp. Se não for a ideia, escolha uma conta do Instagram ou uma palavra.', n);
         for (const other of known.liveFlows) {
@@ -155,7 +163,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       case 'commentReply':
         if (!replyTexts(d).length) add('error', 'Escreva a resposta do comentário.', n);
         if (replyTexts(d).length > MAX_REPLIES) add('error', `São até ${MAX_REPLIES} respostas para o comentário.`, n);
-        if (!fromComment) add('warning', '“Responder comentário” só funciona quando o fluxo começa por comentário.', n);
+        if (!onPost.has(n.id)) add('warning', '“Responder comentário” só funciona para quem comentou em um post.', n);
         break;
       case 'delay':
         if (!d.amount || d.amount <= 0) add('error', 'Diga quanto tempo esperar.', n);

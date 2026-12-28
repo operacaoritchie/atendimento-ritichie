@@ -18,7 +18,9 @@ export type NodeType =
   | 'optOut';
 
 export type MatchType = 'contains' | 'exact' | 'startsWith';
-export type TriggerKind = 'comment' | 'keyword' | 'first' | 'any';
+export type TriggerKind = 'comment' | 'live' | 'keyword' | 'first' | 'any';
+/** Começos em que a pessoa só comentou: até responder, ela recebe uma mensagem. */
+export const startsByComment = (kind?: TriggerKind): boolean => kind === 'comment' || kind === 'live';
 export type TimeUnit = 'seconds' | 'minutes' | 'hours' | 'days';
 export type FieldType = 'text' | 'phone' | 'email' | 'number' | 'cpf';
 export type ConditionOp = 'equals' | 'notEquals' | 'contains' | 'exists' | 'notExists' | 'gt' | 'lt';
@@ -193,6 +195,8 @@ export interface FlowInbound {
   /** Só áudio, foto, vídeo ou arquivo, sem texto. */
   media?: true;
   at: string;
+  /** Comentário feito durante uma transmissão ao vivo: a resposta no privado só sai enquanto ela está no ar. */
+  live?: true;
   commentId?: string;
   postId?: string;
   /** Todos os códigos da publicação comentada, inclusive o do post original quando o comentário é no anúncio dele. */

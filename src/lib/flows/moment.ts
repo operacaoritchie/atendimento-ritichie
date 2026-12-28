@@ -1,5 +1,5 @@
 import { waitsForOption } from './run';
-import { durationMs, TIMEOUT, type FlowEdge, type FlowNode } from './types';
+import { durationMs, startsByComment, TIMEOUT, type FlowEdge, type FlowNode } from './types';
 
 /**
  * Em que momento da conversa a pessoa está quando chega em cada bloco. É o que deixa “Mensagem no privado”
@@ -19,7 +19,7 @@ export function momentsOf(nodes: FlowNode[], edges: FlowEdge[]): Map<string, Set
   const seen = new Set<string>();
   const queue: { id: string; at: Moment; ms: number }[] = nodes
     .filter((n) => n.type === 'trigger')
-    .map((n) => ({ id: n.id, at: n.data.trigger === 'comment' ? 'comment' : 'open', ms: 0 }));
+    .map((n) => ({ id: n.id, at: startsByComment(n.data.trigger) ? 'comment' : 'open', ms: 0 }));
 
   for (let i = 0; i < queue.length && i < MAX_WALK; i++) {
     const { id, at, ms } = queue[i];

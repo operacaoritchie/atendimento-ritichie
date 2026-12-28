@@ -1,5 +1,5 @@
 import { BLOCK_W, COL_GAP, connect, newBlock } from './blocks';
-import { INVALID, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
+import { INVALID, startsByComment, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
 
 /** Fluxos de partida do "Criar fluxo". Nascem como rascunho e já ligados; o texto é para a pessoa trocar. */
 
@@ -56,7 +56,7 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
     add('message', {
       label: 'Convite no Direct',
       messages: [{
-        text: v.trigger === 'comment'
+        text: startsByComment(v.trigger)
           ? 'Oi! Vi o seu comentário. Quer receber as informações por aqui?'
           : 'Oi! Que bom ter você por aqui. Quer receber as informações?',
       }],

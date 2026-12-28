@@ -243,9 +243,6 @@ describe('aviso da Zernio no formato do motor', () => {
     expect(from({ text: 'olha esse', attachments: [{ type: 'share', originalType: 'ig_post' }] })?.shared).toBeUndefined();
     expect(from({ attachments: [] }, { noRenderableContent: true, postbackPayload: 'zf' })).toMatchObject({ payload: 'zf' });
   });
-  it('comentário em transmissão ao vivo não começa fluxo', () => {
-    expect(inboundFromWebhook({ event: 'comment.received', account, comment: { id: 'c', isLive: true, platform: 'instagram', text: 'oi', author: { id: 'u1', username: 'pessoa' } } })).toBeNull();
-  });
   it('ignora o que a própria conta escreveu', () => {
     const own = { id: 'dono', username: 'Clinica.Teste' };
     expect(inboundFromWebhook({ event: 'comment.received', account, comment: { id: 'c', platform: 'instagram', text: 'CURSO', author: own } })).toBeNull();

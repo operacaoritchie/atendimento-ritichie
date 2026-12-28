@@ -7,13 +7,14 @@ import { Input } from '@/components/ui/input';
 import type { FlowContext } from '@/hooks/useFlows';
 import { LIST_BUTTON } from '@/lib/flows/message';
 import { simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
-import type { FlowGraph } from '@/lib/flows/types';
+import { startsByComment, type FlowGraph } from '@/lib/flows/types';
 import { cn } from '@/lib/utils';
 
 /** Conversa de mentira com o fluxo que está na tela. Nada sai do navegador. */
 export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; ctx: FlowContext; onVisited: (ids: string[]) => void; onClose: () => void }) {
   const trigger = flow.nodes.find((n) => n.type === 'trigger')?.data;
-  const kind = trigger?.trigger === 'comment' ? 'comment' : 'message';
+  const kind = startsByComment(trigger?.trigger) ? 'comment' : 'message';
+  const live = trigger?.trigger === 'live';
   const account = ctx.accounts.find((a) => a._id === trigger?.accountId);
   const platform = account?.platform === 'whatsapp' ? 'whatsapp' : 'instagram';
   const fresh = () => startSim(platform, trigger?.accountId ?? '');
@@ -38,7 +39,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
       setBusy(false);
     }
   }
-  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message' }, ctx.names));
+  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message', live }, ctx.names));
 
   return (
     <div className="flex h-full flex-col">
@@ -54,7 +55,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-y border-[var(--chat-border)] bg-[var(--chat-canvas)] p-3" role="log" aria-live="polite">
         {sim.lines.length === 0 && (
           <p className="py-6 text-center text-[13px] text-muted-foreground">
-            {commenting ? 'A pessoa vai comentar em um post.' : `A pessoa vai escrever no ${platform === 'whatsapp' ? 'WhatsApp' : 'Direct'}.`}
+            {commenting ? `A pessoa vai comentar em ${live ? 'uma live' : 'um post'}.` : `A pessoa vai escrever no ${platform === 'whatsapp' ? 'WhatsApp' : 'Direct'}.`}
           </p>
         )}
         {sim.lines.map((l, i) =>
@@ -90,7 +91,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             </div>
           ) : (
             <div key={i} className="ml-auto w-fit max-w-[85%] text-right">
-              {l.from === 'comment' && <p className="mb-1 text-xs text-muted-foreground">Comentou</p>}
+              {l.from === 'comment' && <p className="mb-1 text-xs text-muted-foreground">{l.live ? 'Comentou na live' : 'Comentou'}</p>}
               <div className="rounded-xl rounded-br-sm bg-[var(--chat-bubble-outgoing)] px-3 py-2 text-left text-sm">{l.text}</div>
             </div>
           ),

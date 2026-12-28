@@ -384,7 +384,8 @@ export async function runFlow(input: {
           const c = comment();
           const texts = replyTexts(d);
           const text = texts[Math.min(texts.length - 1, Math.floor(deps.random() * texts.length))];
-          if (c && text) {
+          // Comentário de live não aceita resposta pública: a pessoa segue direto para a mensagem no privado.
+          if (c && text && !out.vars.comentario_live) {
             try {
               await deps.commentReply(c, text);
             } catch (err) {

@@ -282,10 +282,12 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
 
     const base: Record<string, string> = {
       mensagem: event.text,
-      ...(event.commentId ? { comentario_id: event.commentId, post_id: event.postId ?? '', comentario: event.text } : {}),
+      ...(event.commentId ? { comentario_id: event.commentId, post_id: event.postId ?? '', comentario: event.text, ...(event.live ? { comentario_live: '1' } : {}) } : {}),
     };
     const entry = findEntry(flows, event, first);
     const tapped = entry?.handle !== undefined;
+    // Na live a pessoa repete a palavra várias vezes: quem já está neste fluxo não recebe tudo de novo.
+    if (event.live && entry && session?.flow.id === entry.flow.id) return (did = 'still_waiting');
     // No meio de um fluxo, compartilhar um post ou marcar a conta em um story não responde a pergunta.
     if (session && event.shared) return (did = 'still_waiting');
     // Áudio ou foto no lugar da resposta: pede para escrever e continua esperando; na segunda vez, passa para a equipe.

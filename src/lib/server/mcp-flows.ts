@@ -142,6 +142,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
       'O bloco lead mostra no card as respostas guardadas antes dele. Bloco lead antes da pergunta deixa a resposta de fora.',
       'Quem só comentou no Instagram recebe uma única mensagem até responder: use um botão ou uma pergunta nela.',
       'Comentário vale em todos os posts ou só nos marcados em posts; o anúncio feito a partir do post marcado também conta. Um fluxo com o post marcado ganha do que vale para todos.',
+      'Comentário em live tem começo próprio (trigger live): o comment não vale para live. Em live não há resposta pública, só a mensagem no privado.',
       'Depois de 24 horas sem resposta, só sai message com via template, que precisa do telefone da pessoa.',
       'Modelo: até 3 em 24 horas por pessoa e por telefone, 2 telefones por pessoa em 30 dias e 1.500 por dia no total. Do nome vai só o primeiro.',
       'Telefone digitado que já é de outro card não altera esse card: quem digitou ganha o próprio, com aviso nas respostas.',
@@ -153,7 +154,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
 
 const startOf = (n: FlowNode, c: Pick<Loaded, 'names'>) => {
   const w = (n.data.keywords ?? []).map((k) => k.value).filter(Boolean);
-  const kind = { comment: 'comentário', keyword: 'mensagem', first: 'primeira mensagem', any: 'qualquer mensagem' }[n.data.trigger ?? 'keyword'];
+  const kind = { comment: 'comentário', live: 'comentário em live', keyword: 'mensagem', first: 'primeira mensagem', any: 'qualquer mensagem' }[n.data.trigger ?? 'keyword'];
   const posts = n.data.trigger === 'comment' && n.data.posts ? `, em ${n.data.posts.length} post(s) marcado(s)` : '';
   return `${kind}${w.length ? `: ${w.join(', ')}` : ''}${posts} (${n.data.accountId ? (c.names.account(n.data.accountId) ?? 'conta não encontrada') : 'qualquer conta'})`;
 };
@@ -231,12 +232,12 @@ export interface TestarFluxoArgs {
   fluxo: string;
   versao?: Which;
   canal?: FlowPlatform;
-  passos: { escreve?: string; comenta?: string; toca?: string; espera?: boolean; segue?: boolean }[];
+  passos: { escreve?: string; comenta?: string; comenta_na_live?: string; toca?: string; espera?: boolean; segue?: boolean }[];
 }
 
 const shown = (l: SimLine, platform: FlowPlatform) => {
   if (l.from === 'note') return { nota: l.text };
-  if (l.from !== 'robot') return { [l.from === 'person' ? 'pessoa' : 'pessoa_comentou']: l.text };
+  if (l.from !== 'robot') return { [l.from === 'person' ? 'pessoa' : l.live ? 'pessoa_comentou_na_live' : 'pessoa_comentou']: l.text };
   const taps = [...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])] as { title: string; url?: string }[];
   return {
     [l.public ? 'robo_no_comentario' : 'robo']: l.message.text ?? '',
@@ -260,7 +261,7 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
     if (segue !== undefined) sim = { ...sim, follows: segue };
     const acts = Object.values(act).filter((v) => v !== undefined && v !== false).length;
     if (!acts && segue !== undefined) continue;
-    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, comenta, toca e espera.`);
+    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, comenta, comenta_na_live, toca e espera.`);
     if (step.espera) {
       if (!sim.wait?.wakeAt) throw new McpToolError(`${where}: o fluxo não está esperando nenhum prazo neste ponto.`);
       sim = await simWait(flow, sim, c.names);
@@ -269,7 +270,7 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
       const tap = taps.findLast((t) => plain(t.title) === plain(step.toca!));
       if (!tap) throw new McpToolError(`${where}: não há a opção "${step.toca}" para tocar. Apareceram: ${taps.map((t) => t.title).join(', ') || 'nenhuma'}.`);
       sim = await simSay(flow, sim, { text: tap.title, payload: tap.payload }, c.names);
-    } else sim = await simSay(flow, sim, { text: (step.escreve ?? step.comenta)!, kind: step.comenta !== undefined ? 'comment' : 'message' }, c.names);
+    } else sim = await simSay(flow, sim, { text: (step.escreve ?? step.comenta ?? step.comenta_na_live)!, kind: step.escreve !== undefined ? 'message' : 'comment', live: step.comenta_na_live !== undefined }, c.names);
   }
   return {
     aviso: 'Ensaio: nada foi enviado nem gravado.',
