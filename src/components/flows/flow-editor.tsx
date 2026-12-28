@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, Copy, History, MoreHorizontal, Play, Plus, Power, Trash2, Undo2, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/confirm-dialog';
+import { BlockIcon } from '@/components/flows/block-icon';
 import { BlockPanel } from '@/components/flows/block-panel';
 import type { BoardHandle } from '@/components/flows/flow-board';
 import { PublishDialog } from '@/components/flows/publish-dialog';
@@ -16,7 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from '@/components/ui/skeleton';
 import { loadFlowDraft, loadLiveVersion, saveFlowDraft, useFlowActions, useFlowStats, type FlowContext, type FlowDraft } from '@/hooks/useFlows';
 import { Autosave, signature, type SaveState } from '@/lib/flows/autosave';
-import { BLOCK_COLOR, BLOCK_W, cleanEdges, connect, DRAG_TYPE, freeSpot, lastInLine, MORE_BLOCKS, newBlock, PALETTE } from '@/lib/flows/blocks';
+import { BLOCK_W, cleanEdges, COL_GAP, connect, DRAG_TYPE, freeSpot, lastInLine, newBlock, PALETTE_GROUPS, spread } from '@/lib/flows/blocks';
 import { arrange } from '@/lib/flows/layout';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from '@/lib/flows/types';
 import { outputsOf, validateFlow, type FlowIssue } from '@/lib/flows/validate';
@@ -48,36 +49,33 @@ function PaletteItem({ type, onAdd }: { type: NodeType; onAdd: (t: NodeType) => 
         e.dataTransfer.effectAllowed = 'copy';
       }}
       onClick={() => onAdd(type)}
-      className={cn(
-        'flex h-11 w-full cursor-grab items-center gap-2.5 rounded-lg border px-3 text-left text-[13px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing',
-        type === 'lead' ? 'border-[var(--flow-lead-border)]! bg-[var(--flow-lead-bg)]' : 'border-[var(--flow-border)]! bg-[var(--chat-surface)] hover:bg-[var(--chat-hover)]',
-      )}
+      className="flex h-11 w-full cursor-grab items-center gap-2.5 rounded-lg border border-[var(--flow-border)]! bg-[var(--chat-surface)] px-2 text-left text-[13px] leading-tight font-medium outline-none hover:bg-[var(--chat-hover)] focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
     >
-      <span className="size-2.5 flex-none rounded-[3px]" style={{ background: BLOCK_COLOR[type] }} aria-hidden />
+      <BlockIcon type={type} />
       {TYPE_LABEL[type]}
     </button>
   );
 }
 
-function Palette({ onAdd, className }: { onAdd: (t: NodeType) => void; className?: string }) {
+function Palette({ onAdd, columns }: { onAdd: (t: NodeType) => void; columns?: boolean }) {
   return (
-    <div className={className}>
-      {PALETTE.map((t) => (
-        <PaletteItem key={t} type={t} onAdd={onAdd} />
+    <div className="space-y-4">
+      {PALETTE_GROUPS.map((g) => (
+        <section key={g.name} aria-label={g.name}>
+          <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{g.name}</h3>
+          <div className={cn('grid gap-1.5', columns && 'grid-cols-2')}>
+            {g.types.map((t) => (
+              <PaletteItem key={t} type={t} onAdd={onAdd} />
+            ))}
+          </div>
+        </section>
       ))}
-      <details className="group col-span-full">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-muted-foreground outline-none focus-visible:underline [&::-webkit-details-marker]:hidden">
-          <Plus className="size-4 transition-transform group-open:rotate-45" aria-hidden /> Mais blocos
-        </summary>
-        <div className="grid grid-cols-2 gap-[7px] lg:grid-cols-1">
-          {MORE_BLOCKS.map((t) => (
-            <PaletteItem key={t} type={t} onAdd={onAdd} />
-          ))}
-        </div>
-      </details>
     </div>
   );
 }
+
+/** Desenho antigo, feito com o cartão menor, abre com espaço entre os blocos. Só é gravado se a pessoa mudar algo. */
+const opened = <T extends { nodes: FlowNode[] }>(d: T): T => ({ ...d, nodes: spread(d.nodes) });
 
 export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: FlowContext; onReload: () => void }) {
   const router = useRouter();
@@ -85,7 +83,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
   const { ask, dialog } = useConfirm();
   const board = useRef<BoardHandle>(null);
 
-  const [doc, setDoc] = useState<Drawing>({ name: draft.name, nodes: draft.nodes, edges: draft.edges });
+  const [doc, setDoc] = useState<Drawing>(() => opened({ name: draft.name, nodes: draft.nodes, edges: draft.edges }));
   const [past, setPast] = useState<Drawing[]>([]);
   const [undos, setUndos] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -114,7 +112,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
           const now = await loadFlowDraft(draft.id);
           return now && { doc: { name: now.name, nodes: now.nodes, edges: now.edges }, revision: now.updated_at };
         },
-        same: (stored, d) => signature(stored) === signature(pack(d)),
+        same: (stored, d) => signature(opened(stored as Drawing)) === signature(pack(d)),
         onState: setSave,
       }),
   );
@@ -174,7 +172,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
     const open = (n: FlowNode) => outputsOf(n).find((o) => !doc.edges.some((e) => e.source === n.id && (e.sourceHandle ?? null) === (o.handle ?? null)));
     const from = at ? undefined : (doc.nodes.find((n) => n.id === selected) ?? lastInLine(doc.nodes, doc.edges));
     const out = from && open(from);
-    const want = at ?? (from ? { x: from.position.x + BLOCK_W + 62, y: from.position.y } : (board.current?.center() ?? { x: 0, y: 0 }));
+    const want = at ?? (from ? { x: from.position.x + BLOCK_W + COL_GAP, y: from.position.y } : (board.current?.center() ?? { x: 0, y: 0 }));
     const block = newBlock(type, at ?? freeSpot(doc.nodes, want));
     change((d) => ({ ...d, nodes: [...d.nodes, block], edges: from && out ? connect(d.edges, from.id, block.id, out.handle) : d.edges }));
     setAdding(false);
@@ -240,8 +238,9 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
     if (!ok || !live) return;
     const version = await loadLiveVersion(draft.id, live).catch(() => null);
     if (!version) return toast.error('Não foi possível abrir a versão que está no ar.');
-    change(() => version);
-    setLiveSign(signature(pack(version)));
+    const shown = opened(version);
+    change(() => shown);
+    setLiveSign(signature(pack(shown)));
     setUndos((n) => n + 1);
     setSelected(null);
   }
@@ -345,10 +344,10 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        <aside aria-label="Blocos" className="hidden w-[210px] flex-none overflow-y-auto border-r border-[var(--chat-border)] bg-[var(--flow-side)] p-3.5 lg:block">
+        <aside aria-label="Blocos" className="hidden w-[220px] flex-none overflow-y-auto border-r border-[var(--chat-border)] bg-[var(--flow-side)] p-3.5 lg:block">
           <h2 className="text-[13px] font-bold">Blocos</h2>
-          <p className="mt-1 mb-2.5 text-xs leading-snug text-muted-foreground">Arraste para o quadro ou toque para adicionar.</p>
-          <Palette onAdd={addBlock} className="space-y-[7px]" />
+          <p className="mt-1 mb-2.5 text-xs leading-snug text-muted-foreground">Arraste para o quadro ou toque para adicionar. Para ligar, puxe a bolinha dourada até outro bloco.</p>
+          <Palette onAdd={addBlock} />
         </aside>
 
         <div className="relative min-w-0 flex-1 bg-[var(--chat-canvas)]">
@@ -376,9 +375,6 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
           <Button variant="outline" className="absolute top-3 right-3 h-10 bg-[var(--chat-surface)] shadow-sm" onClick={organize} disabled={save === 'conflict' || doc.nodes.length < 2} title="Arruma os blocos em colunas. Não muda textos nem ligações.">
             <Workflow /> Organizar
           </Button>
-          <p className="pointer-events-none absolute bottom-3 left-4 hidden max-w-md text-xs leading-normal text-muted-foreground lg:block">
-            Mova os blocos pelo corpo. Puxe a bolinha dourada até outro bloco para ligar.
-          </p>
           {!panelOpen && !adding && (
             <Button className="absolute bottom-4 left-4 h-12 rounded-full px-5 shadow-lg lg:hidden" onClick={() => setAdding(true)}>
               <Plus /> Bloco
@@ -393,7 +389,7 @@ export function FlowEditor({ draft, ctx, onReload }: { draft: FlowDraft; ctx: Fl
         {adding && (
           <div className="absolute inset-x-0 bottom-0 z-20 max-h-[75%] overflow-y-auto rounded-t-2xl border-t border-[var(--chat-border)] bg-[var(--chat-surface)] p-4 pb-6 lg:hidden" role="dialog" aria-label="Adicionar bloco">
             <h2 className="mb-3 text-base font-bold">Adicionar bloco</h2>
-            <Palette onAdd={addBlock} className="grid grid-cols-2 gap-[7px]" />
+            <Palette onAdd={addBlock} columns />
           </div>
         )}
         <aside

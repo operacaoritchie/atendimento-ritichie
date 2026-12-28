@@ -35,7 +35,7 @@ describe('modelos do "Criar fluxo"', () => {
     const { nodes } = graph(input());
     for (const a of nodes) for (const b of nodes) {
       if (a === b) continue;
-      const apart = Math.abs(a.position.x - b.position.x) >= 200 || a.position.y + blockHeight(a) <= b.position.y || b.position.y + blockHeight(b) <= a.position.y;
+      const apart = Math.abs(a.position.x - b.position.x) >= BLOCK_W || a.position.y + blockHeight(a) <= b.position.y || b.position.y + blockHeight(b) <= a.position.y;
       expect(apart, `${a.data.label} e ${b.data.label}`).toBe(true);
     }
   });
@@ -163,7 +163,7 @@ describe('linhas do quadro', () => {
       });
     it('com blocos na mesma linha, contorna em todas as saídas, para a frente e para trás', () => {
       const q = ask(0, 0);
-      const row = [1, 2, 3].map((i) => newBlock('message', { x: i * 262, y: 0 }));
+      const row = [1, 2, 3].map((i) => newBlock('message', { x: i * (BLOCK_W + 62), y: 0 }));
       const all = [q, ...row];
       for (const from of all)
         for (const to of all) {
@@ -178,7 +178,7 @@ describe('linhas do quadro', () => {
     });
     it('sem nada no caminho, continua com uma dobra só', () => {
       const q = ask(0, 0);
-      const next = newBlock('message', { x: 262, y: 0 });
+      const next = newBlock('message', { x: BLOCK_W + 62, y: 0 });
       for (const handle of ['opt:1', 'opt:4', null]) expect(lineRoute(q, q.position, next, next.position, handle, [q, next])).toHaveLength(4);
     });
     it('desenha cantos arredondados sem números inválidos', () => {

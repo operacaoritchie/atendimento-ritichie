@@ -1,4 +1,4 @@
-import { connect, newBlock } from './blocks';
+import { BLOCK_W, COL_GAP, connect, newBlock } from './blocks';
 import { INVALID, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
 
 /** Fluxos de partida do "Criar fluxo". Nascem como rascunho e já ligados; o texto é para a pessoa trocar. */
@@ -26,8 +26,8 @@ export interface TemplateInput {
 export const parseWords = (text: string, match: 'contains' | 'exact' | 'startsWith' = 'contains') =>
   [...new Set(text.split(',').map((w) => w.trim()).filter(Boolean))].map((value) => ({ value, match }));
 
-const COL = 262;
-const ROW = 190;
+const COL = BLOCK_W + COL_GAP;
+const ROW = 270;
 const PER_ROW = 4;
 /** Como um texto: da esquerda para a direita, quatro por linha. Assim toda ligação sai da direita e chega na esquerda. */
 const spot = (i: number) => ({ x: (i % PER_ROW) * COL, y: Math.floor(i / PER_ROW) * ROW });

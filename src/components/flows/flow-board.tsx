@@ -7,6 +7,7 @@ import {
   BaseEdge,
   Controls,
   Handle,
+  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -18,8 +19,9 @@ import {
   type NodeChange,
   type NodeProps,
 } from '@xyflow/react';
-import { AlertTriangle } from 'lucide-react';
-import { BLOCK_COLOR, BLOCK_W, DRAG_TYPE, blockHeight, blockSummary, blockTitle, HEAD_H, hasRows, linePath, lineRoute, OUT_H, outputY, type Names } from '@/lib/flows/blocks';
+import { AlertTriangle, AudioLines, Clock, ExternalLink, Image as ImageIcon, Video } from 'lucide-react';
+import { BLOCK_ICON } from '@/components/flows/block-icon';
+import { BLOCK_COLOR, BLOCK_W, blockBody, blockHeight, blockTitle, BODY_GAP, BODY_PAD, bodyHeight, DRAG_TYPE, HEAD_H, hasRows, LINE_H, linePath, lineRoute, openAt, OUT_H, outputY, partHeight, READ_ZOOM, type BodyPart, type Names } from '@/lib/flows/blocks';
 import { TYPE_LABEL, type FlowEdge, type FlowNode, type NodeType } from '@/lib/flows/types';
 import { outputsOf } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
@@ -47,10 +49,52 @@ const BlocksContext = createContext<FlowNode[]>([]);
 type BlockNode = Node<{ block: FlowNode }, 'block'>;
 
 /** Bolinha cheia: já leva a um bloco. Vazada: ainda termina ali. */
-const DOT = '!size-5 !rounded-full after:absolute after:-inset-3 after:content-[""]';
+const DOT = '!size-[18px] !rounded-full after:absolute after:-inset-3 after:content-[""]';
 const DOT_ON = '!border-[3px] !border-[var(--chat-surface)] !bg-[var(--flow-gold)]';
 const DOT_OFF = '!border-[3px] !border-[var(--flow-gold)] !bg-[var(--chat-surface)]';
 const outKey = (node: string, handle?: string | null) => `${node}|${handle ?? ''}`;
+
+const MEDIA_ICON: Record<string, typeof ImageIcon> = { Imagem: ImageIcon, Vídeo: Video, Áudio: AudioLines };
+
+/** Uma parte do conteúdo. A altura é a mesma que as linhas do quadro usam. */
+function Part({ part }: { part: BodyPart }) {
+  const style = { height: partHeight(part) };
+  if (part.kind === 'bubble' || part.kind === 'empty')
+    return (
+      <div className={cn('overflow-hidden rounded-lg bg-muted px-2.5 py-[7px]', part.kind === 'empty' && 'border border-dashed border-[var(--flow-line)]! bg-transparent py-1.5')} style={style}>
+        <p
+          className={cn('overflow-hidden text-[13px] break-words whitespace-pre-wrap', part.kind === 'empty' && 'text-muted-foreground italic')}
+          style={{ lineHeight: `${LINE_H}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: part.lines }}
+        >
+          {part.text}
+        </p>
+      </div>
+    );
+  if (part.kind === 'text' || part.kind === 'note')
+    return (
+      <p className={cn('truncate', part.kind === 'note' ? 'text-xs text-muted-foreground' : 'text-[13px]')} style={{ ...style, lineHeight: `${LINE_H}px` }}>
+        {part.text}
+      </p>
+    );
+  const Icon = part.kind === 'link' ? ExternalLink : part.kind === 'wait' ? Clock : (MEDIA_ICON[part.text] ?? ImageIcon);
+  return (
+    <p
+      className={cn(
+        'flex items-center gap-1.5 rounded-lg px-2.5 text-xs',
+        part.kind === 'wait' ? 'bg-[#7046b8]/10 text-[#5f3aa3] dark:text-[#c4a8f0]' : part.kind === 'link' ? 'justify-center border border-[var(--flow-border)]! font-medium' : 'bg-muted text-muted-foreground',
+      )}
+      style={style}
+    >
+      <Icon className="size-3.5 flex-none" aria-hidden />
+      <span className="truncate">{part.text}</span>
+      {part.kind === 'link' && <span className="sr-only"> (abre um link)</span>}
+    </p>
+  );
+}
+
+/** Sim em verde; o que deu errado ou ficou sem resposta, em vermelho. */
+const rowTone = (handle?: string) =>
+  handle === 'true' ? 'font-medium text-[#0f7a55] dark:text-[#5fce9f]' : handle === 'false' || handle === 'timeout' || handle === 'invalid' ? 'font-medium text-[#b03a1c] dark:text-[#f0967c]' : handle ? 'font-medium' : 'text-muted-foreground';
 
 function BlockCard({ data, selected }: NodeProps<BlockNode>) {
   const extra = useContext(ExtraContext)!;
@@ -60,41 +104,47 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
   const issue = extra.issues.get(n.id);
   const people = extra.people?.[n.id];
   const lit = extra.visited?.has(n.id);
+  const Icon = BLOCK_ICON[n.type];
+  const color = BLOCK_COLOR[n.type];
   return (
     <div
-      style={{ width: BLOCK_W, height: blockHeight(n) }}
-      className={cn(
-        'rounded-[10px] border-2 text-left text-foreground transition-colors',
-        n.type === 'lead' ? 'bg-[var(--flow-lead-bg)]' : 'bg-[var(--chat-surface)]',
-        selected ? 'border-[var(--flow-gold)]!' : lit ? 'border-[#2f6f4f]! dark:border-[#5fae86]!' : n.type === 'lead' ? 'border-[var(--flow-lead-border)]!' : 'border-[var(--flow-border)]!',
-      )}
+      style={{ width: BLOCK_W, height: blockHeight(n), ...(selected || lit ? { boxShadow: `0 0 0 3px ${selected ? 'var(--flow-gold)' : '#2f9e6b'}` } : {}) }}
+      className="relative rounded-[10px] bg-[var(--chat-surface)] text-left text-foreground shadow-sm ring-1 ring-[var(--flow-border)] transition-shadow"
     >
       {n.type !== 'trigger' && (
         <Handle type="target" position={Position.Left} className="!size-3 !min-w-0 !border-0 !bg-transparent after:absolute after:-inset-3 after:content-['']" style={{ top: HEAD_H / 2 }} />
       )}
-      <div className="flex flex-col gap-1 overflow-hidden px-2.5 py-2" style={{ height: HEAD_H - 4 }}>
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-          <span className="size-2 flex-none rounded-[2px]" style={{ background: BLOCK_COLOR[n.type] }} aria-hidden />
-          <span className="truncate">{TYPE_LABEL[n.type]}</span>
-          {people !== undefined && (
-            <span className="ml-auto rounded-full bg-muted px-1.5 text-[11px] tabular-nums" title="Pessoas que passaram por este bloco">
-              {people.toLocaleString('pt-BR')}
-            </span>
-          )}
-          {issue && (
-            <AlertTriangle
-              className={cn('size-3.5 flex-none', people === undefined && 'ml-auto', issue === 'error' ? 'text-destructive' : 'text-[var(--chat-warning-fg)]')}
-              aria-label={issue === 'error' ? 'Falta resolver algo neste bloco' : 'Há um aviso neste bloco'}
-            />
-          )}
+      <div className="flex items-center gap-2 rounded-t-[10px] pr-4 pl-2.5 text-white" style={{ height: HEAD_H, background: color }}>
+        <Icon className="size-4 flex-none" aria-hidden />
+        <span className="truncate text-[13px] font-semibold" title={TYPE_LABEL[n.type]}>
+          {n.type === 'trigger' && !n.data.label?.trim() ? TYPE_LABEL.trigger : blockTitle(n)}
         </span>
-        <span className="truncate text-[13px] leading-[1.3] font-semibold">{blockTitle(n)}</span>
-        <span className="truncate text-xs leading-[1.3] text-muted-foreground">{blockSummary(n, extra.names)}</span>
+        {people !== undefined && (
+          <span className="ml-auto flex-none rounded-full bg-white/25 px-1.5 text-[11px] font-medium tabular-nums" title="Pessoas que passaram por este bloco">
+            {people.toLocaleString('pt-BR')}
+          </span>
+        )}
+        {issue && (
+          <span className={cn('grid size-5 flex-none place-items-center rounded-full bg-white', people === undefined && 'ml-auto')}>
+            <AlertTriangle className={cn('size-3.5', issue === 'error' ? 'text-[#b3261e]' : 'text-[#8a5a00]')} aria-label={issue === 'error' ? 'Falta resolver algo neste bloco' : 'Há um aviso neste bloco'} />
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col overflow-hidden" style={{ height: bodyHeight(n), padding: BODY_PAD, gap: BODY_GAP }}>
+        {blockBody(n, extra.names).map((part, i) => (
+          <Part key={i} part={part} />
+        ))}
       </div>
       {rows &&
         outs.map((o) => (
-          <div key={o.handle ?? 'main'} className="flex items-center justify-end border-t border-[var(--flow-border)]! pr-4 pl-2.5 text-xs" style={{ height: OUT_H }}>
-            <span className={cn('truncate', !o.handle || o.handle === 'timeout' || o.handle === 'invalid' ? 'text-muted-foreground' : 'font-medium')}>{o.label ?? 'Segue'}</span>
+          <div key={o.handle ?? 'main'} className="flex items-center pr-4 pl-2.5 text-xs" style={{ height: OUT_H }}>
+            {o.handle?.startsWith('opt:') ? (
+              <span className="flex h-[26px] w-full min-w-0 items-center justify-center rounded-md border border-[var(--flow-border)]! bg-[var(--chat-surface)] px-2 font-medium">
+                <span className="truncate">{o.label}</span>
+              </span>
+            ) : (
+              <span className={cn('ml-auto truncate', rowTone(o.handle))}>{o.label ?? 'Segue'}</span>
+            )}
           </div>
         ))}
       {outs.map((o) => (
@@ -104,7 +154,7 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
           type="source"
           position={Position.Right}
           className={cn(DOT, extra.linked.has(outKey(n.id, o.handle)) ? DOT_ON : DOT_OFF)}
-          style={{ top: outputY(n, o.handle) - 2 }}
+          style={{ top: outputY(n, o.handle) }}
           title={extra.linked.has(outKey(n.id, o.handle)) ? 'Puxe até outro bloco para trocar a ligação' : 'Puxe até outro bloco para ligar'}
         />
       ))}
@@ -135,6 +185,9 @@ function FlowLine({ id, source, target, sourceHandleId, selected }: EdgeProps) {
     </>
   );
 }
+
+/** Fluxo pequeno cabe na tela: o mapa só ocuparia espaço. */
+const MAP_FROM = 6;
 
 const nodeTypes = { block: BlockCard };
 const edgeTypes = { line: FlowLine };
@@ -167,8 +220,8 @@ export interface BoardProps extends Extra {
 function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, onConnect, onRemoveEdge, onRemoveNode, onDropBlock, ...extra }: BoardProps) {
   const flow = useReactFlow();
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
-  // Tela estreita: ver tudo deixaria o texto ilegível, então abre no começo do fluxo.
-  const [narrow] = useState(() => window.innerWidth < 640);
+  // No computador, a lista de blocos e o painel ficam dos lados do quadro.
+  const [start] = useState(() => openAt(nodes, { width: window.innerWidth - (window.innerWidth >= 1024 ? 560 : 0), height: window.innerHeight - 120 }));
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const { names, people, issues, visited } = extra;
   const linked = useMemo(() => new Set(edges.map((e) => outKey(e.source, e.sourceHandle))), [edges]);
@@ -273,8 +326,8 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
           deleteKeyCode={['Delete', 'Backspace']}
           multiSelectionKeyCode={null}
           selectionKeyCode={null}
-          {...(narrow ? { defaultViewport: { x: 20, y: 80, zoom: 0.8 } } : { fitView: true })}
-          fitViewOptions={{ maxZoom: 1, minZoom: 0.55, padding: { left: '28px', right: '64px', y: '28px' } }}
+          {...(start ? { defaultViewport: start } : { fitView: true })}
+          fitViewOptions={{ maxZoom: 1, minZoom: READ_ZOOM, padding: { left: '28px', right: '64px', y: '28px' } }}
           minZoom={0.25}
           maxZoom={1.6}
           zoomOnDoubleClick={false}
@@ -284,6 +337,20 @@ function Board({ ref, nodes, edges, selectedId, onSelect, onMoveStart, onMove, o
         >
           <Background gap={20} size={1.5} color="var(--flow-dot)" />
           <Controls showInteractive={false} position="bottom-right" />
+          {nodes.length > MAP_FROM && (
+            <MiniMap<BlockNode>
+              position="bottom-right"
+              pannable
+              zoomable
+              className="hidden lg:block"
+              style={{ width: 170, height: 110, marginRight: 68 }}
+              nodeColor={(n) => BLOCK_COLOR[n.data.block.type]}
+              nodeBorderRadius={12}
+              bgColor="var(--chat-surface)"
+              maskColor="color-mix(in srgb, var(--chat-canvas) 70%, transparent)"
+              ariaLabel="Mapa do fluxo"
+            />
+          )}
         </ReactFlow>
       </BlocksContext.Provider>
     </ExtraContext.Provider>

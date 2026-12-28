@@ -1,22 +1,23 @@
-import { INVALID, replyTexts, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
+import { INVALID, replyTexts, TIMEOUT, TYPE_LABEL, type FlowCondition, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
 import { outputsOf } from './validate';
 
 /** O que a tela precisa saber de cada bloco: cor, ajuda, resumo, tamanho e valores iniciais. */
 
+/** Cor do topo do cartão. Todas aguentam letra branca. */
 export const BLOCK_COLOR: Record<NodeType, string> = {
-  trigger: '#2f6f4f',
-  message: '#2c5f8a',
-  question: '#2c5f8a',
-  commentReply: '#2c5f8a',
-  delay: '#6b4f9e',
-  condition: '#6b4f9e',
-  split: '#6b4f9e',
-  goTo: '#6b4f9e',
-  setField: '#6b6455',
-  tag: '#6b6455',
-  handoff: '#97321a',
-  optOut: '#97321a',
-  lead: '#b8893a',
+  trigger: '#0f7a55',
+  message: '#2563c9',
+  question: '#2563c9',
+  commentReply: '#2563c9',
+  delay: '#7046b8',
+  condition: '#a35a00',
+  split: '#7046b8',
+  goTo: '#7046b8',
+  setField: '#52606f',
+  tag: '#52606f',
+  handoff: '#b03a1c',
+  optOut: '#b03a1c',
+  lead: '#87661a',
 };
 
 export const BLOCK_HELP: Record<NodeType, string> = {
@@ -35,9 +36,12 @@ export const BLOCK_HELP: Record<NodeType, string> = {
   lead: 'Cria o card no funil escolhido ou atualiza o card que já existe.',
 };
 
-/** Blocos do dia a dia primeiro; o resto fica em "Mais blocos". */
-export const PALETTE: NodeType[] = ['message', 'question', 'setField', 'condition', 'delay', 'tag', 'handoff', 'lead'];
-export const MORE_BLOCKS: NodeType[] = ['commentReply', 'split', 'goTo', 'optOut'];
+/** A lista de blocos, por assunto. */
+export const PALETTE_GROUPS: { name: string; types: NodeType[] }[] = [
+  { name: 'Mensagens', types: ['message', 'question', 'commentReply'] },
+  { name: 'Caminhos', types: ['condition', 'delay', 'split', 'goTo'] },
+  { name: 'Ações', types: ['setField', 'tag', 'lead', 'handoff', 'optOut'] },
+];
 
 const DEFAULTS: Partial<Record<NodeType, FlowNodeData>> = {
   trigger: { trigger: 'keyword', keywords: [] },
@@ -81,18 +85,175 @@ export function cleanEdges(nodes: FlowNode[], edges: FlowEdge[]): FlowEdge[] {
   return edges.filter((e) => outs.has(e.target) && outs.get(e.source)?.has(e.sourceHandle ?? ''));
 }
 
-// ── Tamanho e saídas, iguais no cartão e nas linhas ──
+// ── Conteúdo, tamanho e saídas, iguais no cartão e nas linhas ──
 
-export const BLOCK_W = 200;
-export const HEAD_H = 84;
-export const OUT_H = 26;
+export const BLOCK_W = 260;
+/** Topo colorido. A entrada, e a saída de quem só tem uma, ficam no meio dele. */
+export const HEAD_H = 36;
+export const OUT_H = 32;
+/** Altura das linhas de texto, dos balões e das etiquetas do cartão. */
+export const LINE_H = 18;
+export const BUBBLE_PAD = 14;
+export const CHIP_H = 26;
+export const BODY_PAD = 10;
+export const BODY_GAP = 6;
+
+/** Uma parte do corpo do cartão. */
+export type BodyPart =
+  | { kind: 'bubble' | 'empty'; text: string; lines: number }
+  | { kind: 'media' | 'link' | 'note' | 'wait' | 'text'; text: string };
+
+const MAX_LINES = 6;
+const MAX_MESSAGES = 3;
+const MAX_RULES = 3;
+const TEXT_W = 214;
+/** Largura aproximada de cada letra, com 13px. Serve para reservar a altura sem medir na tela. */
+const charWidth = (c: string): number =>
+  /[iljtfr.,:;!'|()\[\] ]/.test(c) ? 4 : /[mwMW@%]/.test(c) ? 11 : /[A-Z0-9ÁÉÍÓÚÂÊÔÃÕÇ$]/.test(c) ? 8.6 : c.codePointAt(0)! > 0x2190 ? 17 : 7.2;
+
+/** Linha em branco não ocupa lugar no cartão. */
+export const compact = (text: string): string => text.trim().replace(/\s*\n\s*/g, '\n');
+
+/** Quantas linhas o texto ocupa no balão, até o limite. */
+export function textLines(text: string, max = MAX_LINES): number {
+  let lines = 0;
+  for (const part of compact(text).split('\n')) {
+    lines++;
+    let used = 0;
+    for (const word of part.split(/(?<= )/)) {
+      const width = [...word].reduce((w, c) => w + charWidth(c), 0);
+      if (used && used + width > TEXT_W) {
+        lines++;
+        used = 0;
+      }
+      lines += Math.max(0, Math.ceil(width / TEXT_W) - 1);
+      used = width > TEXT_W ? width % TEXT_W : used + width;
+    }
+    if (lines >= max) return max;
+  }
+  return lines;
+}
+
+const bubble = (text: string, max?: number): BodyPart => ({ kind: 'bubble', text: compact(text), lines: textLines(text, max) });
+const MEDIA: Record<string, string> = { image: 'Imagem', video: 'Vídeo', audio: 'Áudio' };
+const OP: Record<string, string> = { equals: 'é', notEquals: 'não é', contains: 'contém', exists: 'está preenchido', notExists: 'está vazio', gt: 'maior que', lt: 'menor que' };
+const FIELD: Record<string, string> = { message: 'Resposta', name: 'Nome', platform: 'Canal' };
+const PLATFORM: Record<string, string> = { instagram: 'Instagram', whatsapp: 'WhatsApp' };
+
+function ruleText(c: FlowCondition, names?: Names): string {
+  const not = c.op === 'notEquals';
+  if (c.field === 'follows') return not ? 'Não segue a conta' : 'Segue a conta';
+  if (c.field === 'tag') return `${not ? 'Não tem' : 'Tem'} a etiqueta ${names?.tag(c.value) ?? '…'}`;
+  const field = FIELD[c.field] ?? c.field.replace(/^field:/, '').replaceAll('_', ' ');
+  if (c.op === 'exists' || c.op === 'notExists') return `${field} ${OP[c.op]}`;
+  return `${field} ${OP[c.op]} “${c.field === 'platform' ? (PLATFORM[c.value] ?? c.value) : c.value.trim() || '…'}”`;
+}
+
+/** O que o cartão mostra embaixo do topo. Os nomes só trocam o texto, nunca o tamanho. */
+export function blockBody(n: FlowNode, names?: Names): BodyPart[] {
+  const d = n.data;
+  const summary = (): BodyPart => ({ kind: 'text', text: names ? blockSummary(n, names) : '…' });
+  switch (n.type) {
+    case 'trigger':
+      return [bubble(startsWith(d), 3), { ...summary(), kind: 'note' } as BodyPart];
+    case 'message':
+    case 'question': {
+      if (n.type === 'message' && d.via === 'template')
+        return d.template?.name ? [{ kind: 'note', text: `Modelo: ${d.template.name}` }, bubble(d.template.body || '…')] : [{ kind: 'empty', text: 'Escolha o modelo', lines: 1 }];
+      const filled = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
+      const parts = filled.slice(0, MAX_MESSAGES).flatMap((m): BodyPart[] => [
+        ...(m.text?.trim() ? [bubble(m.text)] : []),
+        ...(m.mediaUrl ? [{ kind: 'media' as const, text: MEDIA[m.mediaType ?? 'image'] }] : []),
+      ]);
+      if (!parts.length) parts.push({ kind: 'empty', text: 'Escreva o texto', lines: 1 });
+      if (filled.length > MAX_MESSAGES) parts.push({ kind: 'note', text: `+ ${filled.length - MAX_MESSAGES} ${filled.length - MAX_MESSAGES === 1 ? 'mensagem' : 'mensagens'}` });
+      for (const o of d.options ?? []) if (o.url !== undefined && o.url !== '') parts.push({ kind: 'link', text: o.title || 'Botão' });
+      if (n.type === 'question') parts.push({ kind: 'wait', text: d.amount ? `Espera a resposta por ${durationLabel(d.amount, d.unit)}` : 'Espera a resposta' });
+      return parts;
+    }
+    case 'commentReply': {
+      const texts = replyTexts(d);
+      if (!texts.length) return [{ kind: 'empty', text: 'Escreva a resposta', lines: 1 }];
+      return [bubble(texts[0]), ...(texts.length > 1 ? [{ kind: 'note' as const, text: `Sorteia ${texts.length} respostas` }] : [])];
+    }
+    case 'condition': {
+      const rules = d.conditions ?? [];
+      if (!rules.length) return [{ kind: 'empty', text: 'Escolha a regra', lines: 1 }];
+      const rest = rules.length - MAX_RULES;
+      return [
+        ...rules.slice(0, MAX_RULES).map((c, i): BodyPart => ({ kind: 'text', text: `${i ? (d.logic === 'or' ? 'ou ' : 'e ') : ''}${ruleText(c, names)}` })),
+        ...(rest > 0 ? [{ kind: 'note' as const, text: `+ ${rest} ${rest === 1 ? 'regra' : 'regras'}` }] : []),
+      ];
+    }
+    case 'split':
+      return [{ kind: 'text', text: 'Divide as pessoas' }];
+    case 'setField':
+      return [{ kind: 'text', text: d.fieldLabel || d.field ? `Campo: ${d.fieldLabel || d.field}` : 'Escolha o campo' }];
+    default:
+      return [summary()];
+  }
+}
+
+export const partHeight = (p: BodyPart): number =>
+  p.kind === 'bubble' || p.kind === 'empty' ? p.lines * LINE_H + BUBBLE_PAD : p.kind === 'media' || p.kind === 'link' || p.kind === 'wait' ? CHIP_H : LINE_H;
+const measured = new WeakMap<FlowNodeData, { type: NodeType; top: number }>();
+/** Do topo até a primeira saída. Guardado por conteúdo: arrastar um bloco refaz todas as linhas a cada quadro. */
+const rowsTop = (n: FlowNode): number => {
+  const known = measured.get(n.data);
+  if (known?.type === n.type) return known.top;
+  const parts = blockBody(n);
+  const top = HEAD_H + BODY_PAD * 2 + parts.reduce((h, p) => h + partHeight(p), 0) + (parts.length - 1) * BODY_GAP;
+  measured.set(n.data, { type: n.type, top });
+  return top;
+};
+export const bodyHeight = (n: FlowNode): number => rowsTop(n) - HEAD_H;
 
 export const hasRows = (n: FlowNode): boolean => outputsOf(n).some((o) => o.label);
-export const blockHeight = (n: FlowNode): number => HEAD_H + (hasRows(n) ? outputsOf(n).length * OUT_H + 6 : 0);
+export const blockHeight = (n: FlowNode): number => rowsTop(n) + (hasRows(n) ? outputsOf(n).length * OUT_H + 6 : 0);
 export function outputY(n: FlowNode, handle?: string | null): number {
   if (!hasRows(n)) return HEAD_H / 2;
   const i = Math.max(0, outputsOf(n).findIndex((o) => (o.handle ?? '') === (handle ?? '')));
-  return HEAD_H + i * OUT_H + OUT_H / 2;
+  return rowsTop(n) + i * OUT_H + OUT_H / 2;
+}
+
+/** Largura do cartão e das colunas antes do cartão que mostra a mensagem. */
+const OLD_COL = 262;
+export const COL_GAP = 72;
+const TIGHT = 8;
+
+/**
+ * Abre espaço em um desenho feito com o cartão antigo, que era menor: afasta as colunas e desce quem ficaria coberto.
+ * Se tudo já cabe, devolve a mesma lista. Só muda posições.
+ */
+export function spread(nodes: FlowNode[]): FlowNode[] {
+  const touches = (a: FlowNode, p: At, b: FlowNode, q: At, pad: number) =>
+    Math.abs(p.x - q.x) < BLOCK_W + pad && p.y < q.y + blockHeight(b) + pad && q.y < p.y + blockHeight(a) + pad;
+  if (!nodes.some((a, i) => nodes.slice(i + 1).some((b) => touches(a, a.position, b, b.position, TIGHT)))) return nodes;
+  const left = Math.min(...nodes.map((n) => n.position.x));
+  const scale = (BLOCK_W + COL_GAP) / OLD_COL;
+  const at = new Map<string, At>();
+  const placed: FlowNode[] = [];
+  for (const n of [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)) {
+    const p = { x: Math.round(left + (n.position.x - left) * scale), y: n.position.y };
+    for (let hit = placed.find((m) => touches(n, p, m, at.get(m.id)!, 24)); hit; hit = placed.find((m) => touches(n, p, m, at.get(m.id)!, 24))) p.y = at.get(hit.id)!.y + blockHeight(hit) + 36;
+    at.set(n.id, p);
+    placed.push(n);
+  }
+  return nodes.map((n) => ({ ...n, position: at.get(n.id)! }));
+}
+
+/** Menor zoom em que ainda dá para ler os blocos. */
+export const READ_ZOOM = 0.55;
+/** Desenho maior que a tela abre no começo do fluxo. Null: cabe inteiro. */
+export function openAt(nodes: FlowNode[], screen: { width: number; height: number }): { x: number; y: number; zoom: number } | null {
+  const start = nodes.find((n) => n.type === 'trigger') ?? nodes[0];
+  if (!start) return null;
+  const size = (from: (n: FlowNode) => number, to: (n: FlowNode) => number) => Math.max(...nodes.map(to)) - Math.min(...nodes.map(from));
+  const width = size((n) => n.position.x, (n) => n.position.x + BLOCK_W);
+  const height = size((n) => n.position.y, (n) => n.position.y + blockHeight(n));
+  if (width * READ_ZOOM <= screen.width - 90 && height * READ_ZOOM <= screen.height - 60) return null;
+  const zoom = 0.8;
+  return { x: 28 - start.position.x * zoom, y: Math.min(160, screen.height / 4) - start.position.y * zoom, zoom };
 }
 
 type At = { x: number; y: number };
@@ -177,11 +338,13 @@ export function lastInLine(nodes: FlowNode[], edges: FlowEdge[]): FlowNode | und
   return at;
 }
 
+/** Altura reservada para um bloco que acabou de nascer. */
+const NEW_H = 140;
 /** Lugar livre perto de onde o bloco deveria entrar. */
 export function freeSpot(nodes: FlowNode[], want: { x: number; y: number }): { x: number; y: number } {
   const spot = { ...want };
   const hit = () =>
-    nodes.find((n) => Math.abs(n.position.x - spot.x) < BLOCK_W + 10 && spot.y < n.position.y + blockHeight(n) + 10 && spot.y + HEAD_H + 10 > n.position.y);
+    nodes.find((n) => Math.abs(n.position.x - spot.x) < BLOCK_W + 10 && spot.y < n.position.y + blockHeight(n) + 10 && spot.y + NEW_H + 10 > n.position.y);
   for (let i = 0, n = hit(); n && i < 200; i++, n = hit()) spot.y = n.position.y + blockHeight(n) + 40;
   return spot;
 }
@@ -208,11 +371,10 @@ export const durationLabel = (amount?: number, unit?: string): string => {
 
 const words = (d: FlowNodeData) => (d.keywords ?? []).map((k) => k.value.trim()).filter(Boolean).join(', ');
 
-export function blockTitle(n: FlowNode): string {
-  if (n.data.label?.trim()) return n.data.label.trim();
-  if (n.type !== 'trigger') return TYPE_LABEL[n.type];
-  const w = words(n.data);
-  switch (n.data.trigger ?? 'keyword') {
+/** O que faz o fluxo começar, em uma frase. */
+function startsWith(d: FlowNodeData): string {
+  const w = words(d);
+  switch (d.trigger ?? 'keyword') {
     case 'comment':
       return w ? `Comentou ${w}` : 'Comentou qualquer coisa';
     case 'first':
@@ -222,6 +384,10 @@ export function blockTitle(n: FlowNode): string {
     default:
       return w ? `Escreveu ${w}` : 'Escreveu a palavra';
   }
+}
+
+export function blockTitle(n: FlowNode): string {
+  return n.data.label?.trim() || (n.type === 'trigger' ? startsWith(n.data) : TYPE_LABEL[n.type]);
 }
 
 export function blockSummary(n: FlowNode, names: Names): string {

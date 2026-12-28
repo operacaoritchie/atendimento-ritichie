@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BLOCK_W, blockHeight, blockSummary, blockTitle, cleanEdges, connect, freeSpot, newBlock, newId, type Names } from '@/lib/flows/blocks';
+import { BLOCK_W, blockHeight, blockSummary, blockTitle, cleanEdges, COL_GAP, connect, freeSpot, newBlock, newId, type Names } from '@/lib/flows/blocks';
 import { fieldSlug } from '@/lib/flows/fields';
 import { forChannel, LIST_BUTTON, WA_BUTTONS } from '@/lib/flows/message';
 import type { OutMessage } from '@/lib/flows/run';
@@ -93,7 +93,7 @@ function complete(type: NodeType, raw: z.infer<typeof blockData>): FlowNodeData 
   return data;
 }
 
-const COL = BLOCK_W + 62;
+const COL = BLOCK_W + COL_GAP;
 /** Desenho novo: uma coluna por passo, da esquerda para a direita. */
 function arrange(nodes: FlowNode[], edges: FlowEdge[]): FlowNode[] {
   const depth = new Map(nodes.filter((n) => n.type === 'trigger').map((n) => [n.id, 0]));

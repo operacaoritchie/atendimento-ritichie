@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
+import { BlockIcon } from '@/components/flows/block-icon';
 import { areaClass, Field, fieldClass, OwnerField, StageFields, TagField, TRIGGERS } from '@/components/flows/fields';
 import { OptionsPreview } from '@/components/flows/message-preview';
 import { PostPicker } from '@/components/flows/post-picker';
@@ -413,7 +414,8 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <BlockIcon type={n.type} className="mt-0.5" />
+        <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold">{TYPE_LABEL[n.type]}</h2>
           <p className="mt-1 text-[13px] leading-normal text-muted-foreground">{BLOCK_HELP[n.type]}</p>
         </div>
