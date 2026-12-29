@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { useTeam } from '@/hooks/useCrm';
 import { accountLabel, useFlowActions, type FlowContext } from '@/hooks/useFlows';
 import { buildTemplate, TEMPLATES, type TemplateId } from '@/lib/flows/templates';
-import type { FlowPlatform, TriggerKind } from '@/lib/flows/types';
+import { usesWords, type FlowPlatform, type TriggerKind } from '@/lib/flows/types';
 import { cn } from '@/lib/utils';
 
 const step = 'mb-1.5 text-[13px] font-semibold';
@@ -36,7 +36,7 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
   const platform: FlowPlatform = account?.platform === 'whatsapp' ? 'whatsapp' : 'instagram';
   const triggers = TRIGGERS.filter((t) => !t.platform || t.platform === platform);
   const kind = triggers.some((t) => t.value === trigger) ? trigger : 'keyword';
-  const needsWord = kind !== 'first' && kind !== 'any';
+  const needsWord = usesWords(kind);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

@@ -15,9 +15,10 @@ const text = (max: number) => z.string().max(max);
 /** Campo desconhecido é recusado: um nome errado não pode sumir calado. */
 export const blockData = z.strictObject({
   label: text(80).optional().describe('Nome do bloco no quadro.'),
-  trigger: z.enum(['comment', 'live', 'keyword', 'first', 'any']).optional().describe('trigger: começa por palavra em comentário de post (comment), em comentário de live (live), palavra na mensagem, primeira mensagem ou qualquer mensagem.'),
+  trigger: z.enum(['comment', 'live', 'ad', 'keyword', 'first', 'any']).optional().describe('trigger: começa por palavra em comentário de post (comment), em comentário de live (live), primeira mensagem depois de clicar em um anúncio, com qualquer texto (ad), palavra na mensagem, primeira mensagem ou qualquer mensagem.'),
   accountId: text(100).optional().describe('trigger: conta do Instagram ou do WhatsApp (id em opcoes_para_fluxos).'),
   keywords: z.array(z.strictObject({ value: text(80), match: z.enum(['contains', 'exact', 'startsWith']) })).max(30).optional().describe('trigger: palavras. Maiúscula e acento não importam.'),
+  ads: z.array(text(200)).min(1).max(30).optional().describe('trigger ad: só estes anúncios; parte do nome, ou o código, da campanha, do conjunto ou do anúncio. Sem isto, vale para qualquer anúncio.'),
   exclude: z.array(text(80)).max(30).optional().describe('trigger: palavras que não ativam; a mensagem ou o comentário com uma delas não começa o fluxo.'),
   messages: z.array(z.strictObject({ text: text(1000).optional(), mediaUrl: text(2000).optional(), mediaType: z.enum(['image', 'video', 'audio', 'file']).optional(), pause: z.number().int().min(0).max(MAX_PAUSE).optional() })).max(10).optional().describe('message e question: mensagens, na ordem. mediaType file é PDF (no Instagram vai como link). pause: segundos de espera antes da mensagem, a partir da segunda.'),
   options: z.array(z.strictObject({ id: text(40).optional(), title: text(20), url: text(2000).optional() })).max(13).optional()

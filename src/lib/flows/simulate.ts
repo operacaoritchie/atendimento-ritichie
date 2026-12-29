@@ -9,7 +9,7 @@ import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
 /** Botão "Testar": roda o fluxo com o motor de verdade, mas sem enviar, gravar ou chamar nada de fora. */
 
 export type SimLine =
-  | { from: 'person' | 'comment'; text: string; live?: true }
+  | { from: 'person' | 'comment'; text: string; live?: true; ad?: true }
   /** on: saiu no WhatsApp, em um fluxo que começou no Instagram. */
   | { from: 'robot'; message: OutMessage; public?: boolean; on?: 'whatsapp' }
   | { from: 'note'; text: string };
@@ -113,21 +113,24 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
 }
 
 /** A pessoa escreveu, comentou ou tocou em um botão. */
-export async function simSay(flow: FlowGraph, sim: SimState, said: { text: string; payload?: string; kind?: FlowInbound['kind']; live?: boolean }, names: SimNames): Promise<SimState> {
+export async function simSay(flow: FlowGraph, sim: SimState, said: { text: string; payload?: string; kind?: FlowInbound['kind']; live?: boolean; ad?: boolean }, names: SimNames): Promise<SimState> {
   const kind = said.kind ?? 'message';
   const live = kind === 'comment' && said.live ? { live: true as const } : {};
   const at = new Date(Date.now() + sim.ahead).toISOString();
   // O comentário do teste é em um dos posts marcados, para o fluxo começar.
   const postId = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'comment')?.data.posts?.[0]?.id ?? 'teste';
+  // O anúncio do teste é um dos escolhidos no começo do fluxo.
+  const ads = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'ad')?.data.ads ?? [];
+  const ad = kind === 'message' && said.ad ? { ad: { ids: ads, names: ads } } : {};
   const event: FlowInbound = {
     eventId: null, kind, accountId: sim.person.accountId, conversationId: 'teste', platform: sim.person.platform,
-    username: null, name: null, phone: null, text: said.text, payload: said.payload ?? null, at, ...(kind === 'comment' ? { postId } : {}), ...live,
+    username: null, name: null, phone: null, text: said.text, payload: said.payload ?? null, at, ...(kind === 'comment' ? { postId } : {}), ...live, ...ad,
   };
   const first = kind === 'message' && !sim.person.lastInboundAt;
   const next: SimState = {
     ...sim,
     person: kind === 'message' ? { ...sim.person, lastInboundAt: at } : sim.person,
-    lines: [...sim.lines, { from: kind === 'message' ? 'person' : 'comment', text: said.text, ...live }],
+    lines: [...sim.lines, { from: kind === 'message' ? 'person' : 'comment', text: said.text, ...live, ...(ad.ad ? { ad: true as const } : {}) }],
   };
   const note = (text: string): SimState => ({ ...next, lines: [...next.lines, { from: 'note', text }] });
   // As mesmas regras do envio de verdade: PARAR, VOLTAR e a pausa quando a equipe assume.

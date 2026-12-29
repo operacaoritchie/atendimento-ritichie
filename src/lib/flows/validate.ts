@@ -104,6 +104,8 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (startsByComment(kind) && !words.length) add('warning', 'Sem palavra escolhida, qualquer comentário começa o fluxo.', n);
         if (kind === 'comment' && d.posts && !d.posts.length) add('error', 'Marque pelo menos um post, ou escolha “Todos os posts”.', n);
         for (const k of words) if (d.exclude?.some((x) => plain(x) === plain(k.value))) add('warning', `A palavra “${k.value}” está nas duas listas: ela nunca começa o fluxo.`, n);
+        if (kind === 'ad' && d.ads && !d.ads.some((a) => a.trim())) add('error', 'Escreva parte do nome da campanha, ou escolha “Qualquer anúncio”.', n);
+        if (kind === 'ad' && !d.ads) add('warning', 'Vale para todos os anúncios que abrem conversa. Se você anuncia mais de uma coisa, escolha a campanha.', n);
         if (!nextNode({ nodes, edges }, n.id)) add('error', 'O começo do fluxo não está ligado a nenhum bloco.', n);
         const platform = known.accounts.find((a) => a.id === d.accountId)?.platform;
         if (startsByComment(kind) && platform === 'whatsapp') add('error', 'WhatsApp não tem comentários. Escolha outro começo ou outra conta.', n);
@@ -115,6 +117,13 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
             if (t.data.accountId && d.accountId && t.data.accountId !== d.accountId) continue;
             // Post marcado ganha de “todos”: só disputam os dois que valem para todos ou os que marcam o mesmo post.
             if (kind === 'comment' && (d.posts || t.data.posts) && !d.posts?.some((p) => t.data.posts?.some((o) => o.id === p.id))) continue;
+            if (kind === 'ad') {
+              const [mine, theirs] = [d.ads, t.data.ads].map((l) => l?.map(plain).filter(Boolean));
+              // Anúncio escolhido ganha de “qualquer anúncio”: só disputam dois do mesmo tipo.
+              if (mine && theirs ? mine.some((a) => theirs.some((b) => a.includes(b) || b.includes(a))) : !mine && !theirs)
+                add('warning', `O fluxo “${other.name}”, que está no ar, já começa pelos mesmos anúncios. Só um dos dois vai responder.`, n);
+              continue;
+            }
             const same = words.find((k) => (t.data.keywords ?? []).some((o) => plain(o.value) === plain(k.value)));
             if (same) add('warning', `A palavra “${same.value}” já começa o fluxo “${other.name}”, que está no ar. Só um dos dois vai responder.`, n);
           }

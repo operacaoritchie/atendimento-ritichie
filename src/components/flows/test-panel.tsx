@@ -15,6 +15,9 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
   const trigger = flow.nodes.find((n) => n.type === 'trigger')?.data;
   const kind = startsByComment(trigger?.trigger) ? 'comment' : 'message';
   const live = trigger?.trigger === 'live';
+  const hasAd = flow.nodes.some((n) => n.type === 'trigger' && n.data.trigger === 'ad');
+  const [viaAd, setViaAd] = useState(trigger?.trigger === 'ad');
+  const fromAd = hasAd && viaAd;
   const account = ctx.accounts.find((a) => a._id === trigger?.accountId);
   const platform = account?.platform === 'whatsapp' ? 'whatsapp' : 'instagram';
   const fresh = () => startSim(platform, trigger?.accountId ?? '');
@@ -28,7 +31,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
   }, [sim.lines.length]);
 
   // Depois do comentário a conversa segue no Direct.
-  const commenting = kind !== 'message' && sim.lines.length === 0;
+  const commenting = kind !== 'message' && !fromAd && sim.lines.length === 0;
   async function run(step: (s: SimState) => Promise<SimState>) {
     setBusy(true);
     try {
@@ -39,7 +42,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
       setBusy(false);
     }
   }
-  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message', live }, ctx.names));
+  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message', live, ad: fromAd && s.lines.length === 0 }, ctx.names));
 
   return (
     <div className="flex h-full flex-col">
@@ -55,7 +58,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-y border-[var(--chat-border)] bg-[var(--chat-canvas)] p-3" role="log" aria-live="polite">
         {sim.lines.length === 0 && (
           <p className="py-6 text-center text-[13px] text-muted-foreground">
-            {commenting ? `A pessoa vai comentar em ${live ? 'uma live' : 'um post'}.` : `A pessoa vai escrever no ${platform === 'whatsapp' ? 'WhatsApp' : 'Direct'}.`}
+            {fromAd ? 'A pessoa tocou no anúncio e vai escrever.' : commenting ? `A pessoa vai comentar em ${live ? 'uma live' : 'um post'}.` : `A pessoa vai escrever no ${platform === 'whatsapp' ? 'WhatsApp' : 'Direct'}.`}
           </p>
         )}
         {sim.lines.map((l, i) =>
@@ -91,6 +94,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             </div>
           ) : (
             <div key={i} className="ml-auto w-fit max-w-[85%] text-right">
+              {l.from === 'person' && l.ad && <p className="mb-1 text-xs text-muted-foreground">Veio do anúncio</p>}
               {l.from === 'comment' && <p className="mb-1 text-xs text-muted-foreground">{l.live ? 'Comentou na live' : 'Comentou'}</p>}
               <div className="rounded-xl rounded-br-sm bg-[var(--chat-bubble-outgoing)] px-3 py-2 text-left text-sm">{l.text}</div>
             </div>
@@ -99,6 +103,12 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
         <div ref={end} />
       </div>
       <div className="space-y-2 p-3">
+        {hasAd && sim.lines.length === 0 && (
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={viaAd} onChange={(e) => setViaAd(e.target.checked)} />
+            A pessoa veio de um anúncio
+          </label>
+        )}
         {sim.person.platform === 'instagram' && flow.nodes.some((n) => n.type === 'condition' && n.data.conditions?.some((c) => c.field === 'follows')) && (
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={sim.follows} onChange={(e) => setSim({ ...sim, follows: e.target.checked })} />

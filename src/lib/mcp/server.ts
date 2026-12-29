@@ -220,6 +220,7 @@ export function registerZerncrmTools(server: McpServer): void {
             z.strictObject({
               escreve: z.string().min(1).max(1000).optional(),
               comenta: z.string().min(1).max(1000).optional().describe('Comentário em um post do Instagram.'),
+              escreve_pelo_anuncio: z.string().min(1).max(1000).optional().describe('Primeira mensagem de quem tocou em um anúncio que o começo ad aceita.'),
               comenta_na_live: z.string().min(1).max(1000).optional().describe('Comentário feito durante uma live do Instagram.'),
               toca: z.string().min(1).max(40).optional().describe('Nome de uma opção que o robô mostrou.'),
               chega_no_whatsapp: z.enum(['com_codigo', 'sem_codigo']).optional().describe('Depois do bloco whatsapp: a pessoa toca no botão e manda a mensagem pronta no WhatsApp, com o código ou depois de apagar o código.'),

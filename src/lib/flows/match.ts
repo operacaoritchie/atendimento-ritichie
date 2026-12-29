@@ -1,7 +1,7 @@
 import { plain } from './fields';
-import { TIMEOUT, INVALID, type FlowEdge, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type TriggerKind } from './types';
+import { TIMEOUT, INVALID, usesWords, type FlowEdge, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type TriggerKind } from './types';
 
-/** Escolhe por onde um aviso entra: botão tocado, palavra-chave, primeira mensagem ou qualquer mensagem. */
+/** Escolhe por onde um aviso entra: botão tocado, clique em anúncio, palavra-chave, primeira mensagem ou qualquer mensagem. */
 
 export interface FlowEntry {
   flow: FlowGraph;
@@ -35,9 +35,16 @@ export function keywordHit(data: FlowNodeData, text: string): boolean {
 const isExcluded = (data: FlowNodeData, text: string): boolean =>
   !!data.exclude?.length && keywordHit({ keywords: data.exclude.map((value) => ({ value, match: 'contains' })) }, text);
 
+/** O anúncio tocado é um dos escolhidos: o código inteiro, ou parte do nome. */
+const adHit = (data: FlowNodeData, ad: NonNullable<FlowInbound['ad']>): boolean =>
+  !!data.ads?.some((v) => {
+    const want = plain(v);
+    return !!want && (ad.ids.includes(v.trim()) || ad.names.some((name) => plain(name).includes(want)));
+  });
+
 const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
   // Live e post não se misturam: um fluxo de post não dispara em toda live, nem o contrário.
-  e.kind === 'comment' ? [e.live ? 'live' : 'comment'] : first ? ['keyword', 'first', 'any'] : ['keyword', 'any'];
+  e.kind === 'comment' ? [e.live ? 'live' : 'comment'] : [...(e.ad ? (['ad'] as const) : []), 'keyword', ...(first ? (['first'] as const) : []), 'any'];
 
 export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean): FlowEntry | null {
   const tapped = event.kind === 'message' ? readPayload(event.payload) : null;
@@ -48,19 +55,20 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
     }
   }
   const onPost = (n: FlowNode) => n.data.posts?.some((p) => event.postIds?.includes(p.id) || p.id === event.postId);
-  // Fluxo feito para aquele post ganha do que vale para todos.
-  const rounds = kindsFor(event, first).flatMap((kind) => (kind === 'comment' ? [true, false] : [false]).map((forPost) => ({ kind, forPost })));
-  for (const { kind, forPost } of rounds) {
+  // Fluxo feito para aquele post ou anúncio ganha do que vale para todos.
+  const rounds = kindsFor(event, first).flatMap((kind) => (kind === 'comment' || kind === 'ad' ? [true, false] : [false]).map((chosen) => ({ kind, chosen })));
+  for (const { kind, chosen } of rounds) {
     for (const flow of flows) {
       const node = flow.nodes.find(
         (n) =>
           n.type === 'trigger' &&
-          (kind !== 'comment' || (forPost ? onPost(n) : !n.data.posts)) &&
+          (kind !== 'comment' || (chosen ? onPost(n) : !n.data.posts)) &&
+          (kind !== 'ad' || (chosen ? adHit(n.data, event.ad!) : !n.data.ads)) &&
           (n.data.trigger ?? 'keyword') === kind &&
           (!n.data.accountId || n.data.accountId === event.accountId) &&
           !isExcluded(n.data, event.text) &&
           // Comentário sem palavra escolhida responde a qualquer comentário.
-          (kind === 'first' || kind === 'any' || (kind !== 'keyword' && !n.data.keywords?.length) || keywordHit(n.data, event.text)),
+          (!usesWords(kind) || (kind !== 'keyword' && !n.data.keywords?.length) || keywordHit(n.data, event.text)),
       );
       if (node) return { flow, nodeId: node.id };
     }
@@ -68,10 +76,10 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
   return null;
 }
 
-/** Começou por uma palavra escrita (e não por "primeira" ou "qualquer mensagem"). */
+/** Começou por escolha da pessoa: escreveu a palavra ou tocou no anúncio (e não por "primeira" ou "qualquer mensagem"). */
 export const startsByWord = (e: FlowEntry): boolean => {
   const node = e.flow.nodes.find((n) => n.id === e.nodeId);
-  return node?.type === 'trigger' && (node.data.trigger ?? 'keyword') === 'keyword';
+  return node?.type === 'trigger' && ['keyword', 'ad'].includes(node.data.trigger ?? 'keyword');
 };
 
 /** Próximo bloco. A saída normal é a que não é de botão, prazo nem erro. */

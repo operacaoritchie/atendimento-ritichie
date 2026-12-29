@@ -145,6 +145,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
       'O bloco lead mostra no card as respostas guardadas antes dele. Bloco lead antes da pergunta deixa a resposta de fora.',
       'Quem só comentou no Instagram recebe uma única mensagem até responder: use um botão ou uma pergunta nela.',
       'Comentário vale em todos os posts ou só nos marcados em posts; o anúncio feito a partir do post marcado também conta. Um fluxo com o post marcado ganha do que vale para todos.',
+      'Quem clica em um anúncio de mensagem costuma escrever o que quiser: o trigger ad começa o fluxo sem depender de palavra, e ganha dos outros começos. Use ads para dizer quais anúncios.',
       'Comentário em live tem começo próprio (trigger live): o comment não vale para live. Em live não há resposta pública, só a mensagem no privado.',
       'Depois de 24 horas sem resposta, só sai message com via template, que precisa do telefone da pessoa.',
       'Modelo: até 3 em 24 horas por pessoa e por telefone, 2 telefones por pessoa em 30 dias e 1.500 por dia no total. Do nome vai só o primeiro.',
@@ -157,7 +158,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
 
 const startOf = (n: FlowNode, c: Pick<Loaded, 'names'>) => {
   const w = (n.data.keywords ?? []).map((k) => k.value).filter(Boolean);
-  const kind = { comment: 'comentário', live: 'comentário em live', keyword: 'mensagem', first: 'primeira mensagem', any: 'qualquer mensagem' }[n.data.trigger ?? 'keyword'];
+  const kind = { comment: 'comentário', live: 'comentário em live', ad: 'clique em anúncio', keyword: 'mensagem', first: 'primeira mensagem', any: 'qualquer mensagem' }[n.data.trigger ?? 'keyword'];
   const posts = n.data.trigger === 'comment' && n.data.posts ? `, em ${n.data.posts.length} post(s) marcado(s)` : '';
   return `${kind}${w.length ? `: ${w.join(', ')}` : ''}${posts} (${n.data.accountId ? (c.names.account(n.data.accountId) ?? 'conta não encontrada') : 'qualquer conta'})`;
 };
@@ -235,12 +236,12 @@ export interface TestarFluxoArgs {
   fluxo: string;
   versao?: Which;
   canal?: FlowPlatform;
-  passos: { escreve?: string; comenta?: string; comenta_na_live?: string; toca?: string; espera?: boolean; chega_no_whatsapp?: 'com_codigo' | 'sem_codigo'; segue?: boolean }[];
+  passos: { escreve?: string; escreve_pelo_anuncio?: string; comenta?: string; comenta_na_live?: string; toca?: string; espera?: boolean; chega_no_whatsapp?: 'com_codigo' | 'sem_codigo'; segue?: boolean }[];
 }
 
 const shown = (l: SimLine, platform: FlowPlatform) => {
   if (l.from === 'note') return { nota: l.text };
-  if (l.from !== 'robot') return { [l.from === 'person' ? 'pessoa' : l.live ? 'pessoa_comentou_na_live' : 'pessoa_comentou']: l.text };
+  if (l.from !== 'robot') return { [l.from === 'person' ? (l.ad ? 'pessoa_veio_do_anuncio' : 'pessoa') : l.live ? 'pessoa_comentou_na_live' : 'pessoa_comentou']: l.text };
   const taps = [...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])] as { title: string; url?: string }[];
   return {
     [l.public ? 'robo_no_comentario' : l.on === 'whatsapp' && platform === 'instagram' ? 'robo_no_whatsapp' : 'robo']: l.message.text ?? '',
@@ -264,7 +265,7 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
     if (segue !== undefined) sim = { ...sim, follows: segue };
     const acts = Object.values(act).filter((v) => v !== undefined && v !== false).length;
     if (!acts && segue !== undefined) continue;
-    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, comenta, comenta_na_live, toca, chega_no_whatsapp e espera.`);
+    if (acts !== 1) throw new McpToolError(`${where}: use um só entre escreve, escreve_pelo_anuncio, comenta, comenta_na_live, toca, chega_no_whatsapp e espera.`);
     if (step.espera) {
       if (!sim.wait?.wakeAt) throw new McpToolError(`${where}: o fluxo não está esperando nenhum prazo neste ponto.`);
       sim = await simWait(flow, sim, c.names);
@@ -276,7 +277,7 @@ export async function testarFluxo(ctx: McpContext, args: TestarFluxoArgs) {
       const tap = taps.findLast((t) => plain(t.title) === plain(step.toca!));
       if (!tap) throw new McpToolError(`${where}: não há a opção "${step.toca}" para tocar. Apareceram: ${taps.map((t) => t.title).join(', ') || 'nenhuma'}.`);
       sim = await simSay(flow, sim, { text: tap.title, payload: tap.payload }, c.names);
-    } else sim = await simSay(flow, sim, { text: (step.escreve ?? step.comenta ?? step.comenta_na_live)!, kind: step.escreve !== undefined ? 'message' : 'comment', live: step.comenta_na_live !== undefined }, c.names);
+    } else sim = await simSay(flow, sim, { text: (step.escreve ?? step.escreve_pelo_anuncio ?? step.comenta ?? step.comenta_na_live)!, kind: step.comenta === undefined && step.comenta_na_live === undefined ? 'message' : 'comment', ad: step.escreve_pelo_anuncio !== undefined, live: step.comenta_na_live !== undefined }, c.names);
   }
   return {
     aviso: 'Ensaio: nada foi enviado nem gravado.',

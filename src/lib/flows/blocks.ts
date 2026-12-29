@@ -414,6 +414,8 @@ function startsWith(d: FlowNodeData): string {
       return w ? `Comentou ${w}` : 'Comentou qualquer coisa';
     case 'live':
       return w ? `Comentou ${w} na live` : 'Comentou qualquer coisa na live';
+    case 'ad':
+      return 'Clicou no anúncio';
     case 'first':
       return 'Primeira mensagem';
     case 'any':
@@ -432,6 +434,7 @@ export function blockSummary(n: FlowNode, names: Names): string {
   switch (n.type) {
     case 'trigger':
       if (d.trigger === 'comment' && d.posts) return d.posts.length === 1 ? 'Em 1 post marcado' : `Em ${d.posts.length} posts marcados`;
+      if (d.trigger === 'ad' && d.ads) return `Anúncios com: ${d.ads.join(', ') || 'nada escolhido'}`;
       return d.accountId ? (names.account(d.accountId) ?? 'Conta não encontrada') : 'Qualquer conta';
     case 'message':
     case 'question': {

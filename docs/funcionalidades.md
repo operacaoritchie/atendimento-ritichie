@@ -106,7 +106,7 @@ Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "No
 - **Pausa entre mensagens:** de 1 a 10 segundos antes de cada mensagem do bloco, a partir da segunda. A soma por rodada vai até 30 segundos.
 - **PDF:** vai como arquivo no WhatsApp e como link no texto no Instagram, que não recebe arquivo.
 - **Palavras que não ativam:** a mensagem ou o comentário com uma delas não começa aquele fluxo; outro fluxo ainda pode atender.
-- **Começos:** palavra em comentário, palavra na mensagem, primeira mensagem ou qualquer mensagem.
+- **Começos:** palavra em comentário, clique em anúncio de mensagem, palavra na mensagem, primeira mensagem ou qualquer mensagem. O clique em anúncio vale para a primeira mensagem depois do toque, com qualquer texto, e ganha dos outros começos. Dá para limitar por parte do nome da campanha, do conjunto ou do anúncio.
 - **As linhas do quadro** dão a volta nos blocos: nenhuma passa por trás de outro bloco e parece terminar no lugar errado.
 - **Testar** conversa com o desenho da tela, sem enviar nem gravar nada.
 - **Publicar** confere o fluxo antes: erro impede, aviso só alerta. Quem está no meio termina na versão em que começou.

@@ -19,9 +19,12 @@ export type NodeType =
   | 'optOut';
 
 export type MatchType = 'contains' | 'exact' | 'startsWith';
-export type TriggerKind = 'comment' | 'live' | 'keyword' | 'first' | 'any';
+export type TriggerKind = 'comment' | 'live' | 'ad' | 'keyword' | 'first' | 'any';
 /** Começos em que a pessoa só comentou: até responder, ela recebe uma mensagem. */
 export const startsByComment = (kind?: TriggerKind): boolean => kind === 'comment' || kind === 'live';
+
+/** Começos que olham as palavras escolhidas. Os outros valem para o que a pessoa escrever. */
+export const usesWords = (kind?: TriggerKind): boolean => kind !== 'ad' && kind !== 'first' && kind !== 'any';
 export type TimeUnit = 'seconds' | 'minutes' | 'hours' | 'days';
 export type FieldType = 'text' | 'phone' | 'email' | 'number' | 'cpf';
 export type ConditionOp = 'equals' | 'notEquals' | 'contains' | 'exists' | 'notExists' | 'gt' | 'lt';
@@ -100,6 +103,8 @@ export interface FlowNodeData {
   exclude?: string[];
   /** Só no começo por comentário. Sem nada: qualquer publicação. */
   posts?: FlowPost[];
+  /** Só no começo por anúncio: parte do nome, ou o código, da campanha, do conjunto ou do anúncio. Sem nada: qualquer anúncio. */
+  ads?: string[];
   // message, question
   /** Sem nada: mensagem no privado, que se adapta à janela de 24 horas. */
   via?: 'template';
@@ -200,6 +205,8 @@ export interface FlowInbound {
   text: string;
   /** Código do botão tocado. */
   payload: string | null;
+  /** Primeira mensagem depois de tocar em um anúncio: códigos e nomes do anúncio, do conjunto e da campanha. */
+  ad?: { ids: string[]; names: string[] };
   /** Menção em story ou publicação compartilhada, sem texto: não é resposta a uma pergunta. */
   shared?: true;
   /** Só áudio, foto, vídeo ou arquivo, sem texto. */

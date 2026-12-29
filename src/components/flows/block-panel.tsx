@@ -18,7 +18,7 @@ import { WA_BUTTONS, WA_LIST } from '@/lib/flows/message';
 import { channelsAt, momentsOf, onlyOnWhatsapp } from '@/lib/flows/moment';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
-import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, TYPE_LABEL, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
+import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
 import { outputsOf, type FlowIssue } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
 
@@ -144,6 +144,7 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
   // O texto digitado fica na tela como está; a lista de palavras sai dele.
   const [words, setWords] = useState((d.keywords ?? []).map((k) => k.value).join(', '));
   const [not, setNot] = useState((d.exclude ?? []).join(', '));
+  const [ads, setAds] = useState((d.ads ?? []).join(', '));
   const kind = d.trigger ?? 'keyword';
   const match = d.keywords?.[0]?.match ?? 'contains';
   const platform = ctx.accounts.find((a) => a._id === d.accountId)?.platform;
@@ -163,7 +164,7 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
         </select>
       </Field>
       <Field label="Gatilho" hint={kind === 'live' ? 'O robô chama no Direct quem comentar enquanto a live está no ar. Em live não há resposta pública.' : undefined}>
-        <select className={fieldClass} value={kind} onChange={(e) => set({ trigger: e.target.value as TriggerKind, posts: undefined })}>
+        <select className={fieldClass} value={kind} onChange={(e) => set({ trigger: e.target.value as TriggerKind, posts: undefined, ads: undefined })}>
           {TRIGGERS.filter((t) => !t.platform || platform !== 'whatsapp' || t.value === kind).map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
@@ -182,7 +183,37 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
           {d.posts && <PostPicker accountId={instagram} value={d.posts} onChange={(posts) => set({ posts })} />}
         </>
       )}
-      {kind !== 'first' && kind !== 'any' && (
+      {kind === 'ad' && (
+        <>
+          <Field label="Quais anúncios" hint="Vale para a primeira mensagem depois do clique, seja qual for o texto.">
+            <select
+              className={fieldClass}
+              value={d.ads ? 'some' : 'all'}
+              onChange={(e) => {
+                setAds('');
+                set({ ads: e.target.value === 'some' ? [] : undefined });
+              }}
+            >
+              <option value="all">Qualquer anúncio</option>
+              <option value="some">Só os que eu escolher</option>
+            </select>
+          </Field>
+          {d.ads && (
+            <Field label="Nome da campanha, do conjunto ou do anúncio" hint="Basta uma parte do nome, ou o código. Separe por vírgula. Exemplo: Paciente Modelo.">
+              <Input
+                className={inputClass}
+                autoComplete="off"
+                value={ads}
+                onChange={(e) => {
+                  setAds(e.target.value);
+                  set({ ads: parseWords(e.target.value).map((k) => k.value) });
+                }}
+              />
+            </Field>
+          )}
+        </>
+      )}
+      {usesWords(kind) && (
         <>
           <Field label="Palavras" hint="Separe por vírgula. Maiúscula e acento não fazem diferença.">
             <Input

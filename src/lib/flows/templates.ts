@@ -1,5 +1,5 @@
 import { BLOCK_W, COL_GAP, connect, newBlock } from './blocks';
-import { INVALID, startsByComment, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
+import { INVALID, startsByComment, usesWords, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
 
 /** Fluxos de partida do "Criar fluxo". Nascem como rascunho e já ligados; o texto é para a pessoa trocar. */
 
@@ -44,7 +44,7 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
     return node;
   };
 
-  add('trigger', { trigger: v.trigger, accountId: v.accountId || undefined, keywords: v.trigger === 'first' || v.trigger === 'any' ? [] : parseWords(v.word) });
+  add('trigger', { trigger: v.trigger, accountId: v.accountId || undefined, keywords: usesWords(v.trigger) ? parseWords(v.word) : [] });
 
   const ending = (data: FlowNodeData) => {
     if (v.tagId) add('tag', { label: 'Marca a pessoa', tagId: v.tagId });
