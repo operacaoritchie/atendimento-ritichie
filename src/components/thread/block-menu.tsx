@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, MoreVertical, Undo2 } from 'lucide-react';
+import { Ban, Bot, MoreVertical, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +27,7 @@ interface BlockUsersResponse {
  * than guessing). Seeded from the conversation payload when the list endpoint
  * already joined the blocklist server-side.
  */
-export function BlockMenu({ conversation }: { conversation: Conversation }) {
+export function BlockMenu({ conversation, onStartFlow }: { conversation: Conversation; onStartFlow?: () => void }) {
   const [blocked, setBlocked] = useState<boolean | null | 'failed'>(null);
   const { accountId, participantId } = conversation;
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm();
@@ -109,6 +109,12 @@ export function BlockMenu({ conversation }: { conversation: Conversation }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {onStartFlow && (
+          <DropdownMenuItem onClick={onStartFlow}>
+            <Bot className="size-4" />
+            Iniciar fluxo
+          </DropdownMenuItem>
+        )}
         {blocked === null ? (
           <DropdownMenuItem disabled>
             <Ban className="size-4 opacity-50" />

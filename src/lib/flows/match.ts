@@ -1,5 +1,5 @@
 import { plain } from './fields';
-import { TIMEOUT, INVALID, usesWords, type FlowEdge, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type TriggerKind } from './types';
+import { TIMEOUT, INVALID, startsByComment, usesWords, type FlowEdge, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type TriggerKind } from './types';
 
 /** Escolhe por onde um aviso entra: botão tocado, clique em anúncio, palavra-chave, primeira mensagem ou qualquer mensagem. */
 
@@ -74,6 +74,16 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
     }
   }
   return null;
+}
+
+/**
+ * A equipe iniciou o fluxo pela conversa: por qual começo ele entra. Quem veio de um anúncio que o fluxo aceita
+ * entra pelo anúncio, para a origem sair certa. Começo por comentário não serve: não há comentário para responder.
+ */
+export function manualEntry(flow: FlowGraph, accountId: string, ad?: FlowInbound['ad']): FlowNode | null {
+  const starts = flow.nodes.filter((n) => n.type === 'trigger' && !startsByComment(n.data.trigger) && (!n.data.accountId || n.data.accountId === accountId));
+  const byAd = ad && (starts.find((n) => n.data.trigger === 'ad' && adHit(n.data, ad)) ?? starts.find((n) => n.data.trigger === 'ad' && !n.data.ads));
+  return byAd || starts.find((n) => n.data.trigger !== 'ad') || starts[0] || null;
 }
 
 /** Começou por escolha da pessoa: escreveu a palavra ou tocou no anúncio (e não por "primeira" ou "qualquer mensagem"). */

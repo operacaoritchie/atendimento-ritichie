@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
-import { entryStart, findEntry, nextNode, startsByWord } from '@/lib/flows/match';
+import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
 import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
@@ -455,6 +455,45 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
     // Sempre solta a pessoa, mesmo se algo falhou no caminho.
     await commit(db, token, person, result);
     if (result.handoff || result.callTeam || tellTeam) await callTeam(db, token, person, event.text);
+  }
+}
+
+export type StartResult =
+  | { status: 'started' | 'queued' }
+  | { status: 'failed'; detail: string }
+  | { status: 'busy' | 'not_live' | 'opted_out' | 'already' };
+
+/**
+ * A equipe iniciou o fluxo pela conversa. `event` é a última mensagem da pessoa: é ela que o fluxo lê, e é a hora dela
+ * que conta para as 24 horas. Quem já está no meio de um fluxo não recebe outro por cima.
+ */
+export async function startFlow(db: SupabaseClient, token: string, event: FlowInbound, flowId: string): Promise<StartResult> {
+  let begin: Begin = { status: 'busy' };
+  for (let i = 0; begin.status === 'busy' && i < BUSY_TRIES; i++) {
+    if (i) await wait(1000);
+    // Sem código de aviso: a mensagem já passou pelo robô quando chegou, e isto não é ela de novo.
+    const { data, error } = await db.rpc('flow_begin', { p_token: token, p_event: { ...event, eventId: null } });
+    if (error) throw new Error(`flow_begin: ${error.message}`);
+    begin = data as Begin;
+  }
+  if (begin.status !== 'ok') return { status: begin.status === 'busy' ? 'busy' : 'not_live' };
+  const { person, flows, session } = begin;
+
+  let result: Record<string, unknown> = {};
+  try {
+    if (person.optedOut) return { status: 'opted_out' };
+    if (session) return { status: 'already' };
+    const flow = flows.find((f) => f.id === flowId);
+    const entry = flow && manualEntry(flow, event.accountId, event.ad);
+    if (!flow || !entry) return { status: 'not_live' };
+    const o = await runAll(db, token, { flow, person, vars: { mensagem: event.text }, start: nextNode(flow, entry.id), started: true }, flows);
+    result = outcomeRow(o, null);
+    if (isQueued(o.last!)) return { status: 'queued' };
+    const lost = o.events.find((e) => e.kind === 'failed' || e.kind === 'blocked_window');
+    return lost ? { status: 'failed', detail: lost.detail ?? 'A mensagem não saiu.' } : { status: 'started' };
+  } finally {
+    await commit(db, token, person, result);
+    if (result.handoff || result.callTeam) await callTeam(db, token, person, event.text);
   }
 }
 

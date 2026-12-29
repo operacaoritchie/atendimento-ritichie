@@ -23,6 +23,14 @@ function clickedAd(meta: Record<string, unknown>): FlowInbound['ad'] {
   };
 }
 
+/** O mesmo anúncio, lido da conversa em vez do aviso: serve para quem já tinha escrito antes. */
+export function adOfConversation(conversation: unknown): FlowInbound['ad'] {
+  const c = obj(conversation);
+  const kept = obj(c.metadata);
+  const ad = obj(c.adAttribution);
+  return clickedAd({ referral: { ad_id: str(ad.adId) || str(kept.meta_ad_id), ads_context_data: { ad_title: kept.meta_ad_title } }, ad });
+}
+
 /**
  * Aviso da Zernio (mensagem recebida ou comentário) no formato do motor. Null para o que não interessa:
  * mensagem nossa, canal sem suporte, ou alguém que é a própria conta (evita o robô falar sozinho).

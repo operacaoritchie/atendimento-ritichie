@@ -111,6 +111,7 @@ Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "No
 - **Testar** conversa com o desenho da tela, sem enviar nem gravar nada.
 - **Publicar** confere o fluxo antes: erro impede, aviso só alerta. Quem está no meio termina na versão em que começou.
 - **Atendente e robô:** quando alguém da equipe responde pelo CRM, os fluxos param naquela conversa por 24 horas. O botão **Devolver ao robô**, na conversa, desfaz.
+- **Iniciar fluxo:** o botão do robô, no topo da conversa do Instagram (no WhatsApp, no menu de três pontos), põe a pessoa em um fluxo que está no ar. Serve para quem escreveu algo que nenhum começo reconhece. O fluxo lê a última mensagem da pessoa, e vale até 24 horas depois dela. Quem pediu para sair, ou já está em um fluxo, não recebe.
 - **Chamar atendente** avisa a equipe e para o robô por 24 horas. Com **Deixar os botões funcionando até a equipe responder** marcado, ele só avisa: quem toca em um botão continua o fluxo, e o que a pessoa escreve fica com a equipe. Quando alguém da equipe responde, o robô para como sempre.
 - **Lembrete não sai de madrugada:** prazo de pergunta (ou de chegada no WhatsApp) que vence entre 21h e 8h, horário de Brasília, espera até as 8h. Se até lá as 24 horas da pessoa já tiverem fechado, sai na noite anterior, antes das 21h.
 - **Mensagem sem conteúdo** do Instagram é ignorada, e compartilhar um post ou marcar a conta em um story no meio de uma pergunta não conta como resposta: o fluxo continua esperando.
