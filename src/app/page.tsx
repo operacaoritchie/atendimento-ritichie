@@ -18,6 +18,7 @@ import { LeadPanelButton, LeadSidePanel } from '@/components/thread/lead-side-pa
 import { ThreadPane } from '@/components/thread/thread-pane';
 import { Button } from '@/components/ui/button';
 import { useAccounts } from '@/hooks/useAccounts';
+import { useSelectedConversation } from '@/hooks/useSelectedConversation';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import type { ApiError } from '@/lib/api-client';
 import type { Conversation, Selection } from '@/lib/types';
@@ -97,6 +98,13 @@ export default function Home() {
     }
   }, [isLoading, error, accounts.length, selectedAccountIds.length, router]);
 
+  // Conversa fora da lista (antiga) é buscada pelo id; sem isso a tela girava para sempre.
+  const {
+    conversation,
+    error: conversationError,
+    retry: retryConversation,
+  } = useSelectedConversation(hydrated ? selected : null, selectedConversation);
+
   // Full-screen states from either the accounts fetch or a reported list error.
   const screenError = classifyApiError(error) ? error : classifyApiError(listError) ? listError : null;
   const errorScreen = classifyApiError(screenError);
@@ -106,10 +114,6 @@ export default function Home() {
   }
 
   const account = selected ? (accounts.find((a) => a._id === selected.accountId) ?? null) : null;
-  const conversation =
-    selectedConversation && selected && selectedConversation.id === selected.conversationId
-      ? selectedConversation
-      : null;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
@@ -140,6 +144,8 @@ export default function Home() {
             selected={hydrated ? selected : null}
             conversation={conversation}
             account={account}
+            loadError={conversationError}
+            onRetry={retryConversation}
             onBack={() => setFilter('conversation', '')}
             patchConversation={(id, patch) => listApiRef.current?.patchConversation(id, patch)}
             headerExtra={<LeadPanelButton selected={hydrated ? selected : null} conversation={conversation} />}

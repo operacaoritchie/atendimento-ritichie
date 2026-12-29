@@ -38,6 +38,9 @@ export interface ThreadPaneProps {
   selected: Selection | null;
   conversation: Conversation | null;
   account: Account | null;
+  /** A conversa selecionada não pôde ser carregada. */
+  loadError?: ApiError | null;
+  onRetry?: () => void;
   onBack: () => void;
   /** Optimistic sidebar bump after a send; forwarded to the composer. */
   patchConversation?: (id: string, patch: Partial<Conversation>) => void;
@@ -63,6 +66,8 @@ export function ThreadPane({
   selected,
   conversation,
   account,
+  loadError,
+  onRetry,
   onBack,
   patchConversation,
   headerExtra,
@@ -301,8 +306,21 @@ export function ThreadPane({
             >
               <ArrowLeft className="size-4" />
             </Button>
-            <Loader2 className="size-6 animate-spin text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground">Carregando conversa</p>
+            {loadError ? (
+              <>
+                <p className="px-6 text-center text-sm text-muted-foreground" role="alert">
+                  Não foi possível abrir a conversa. {loadError.message}
+                </p>
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                  Tentar de novo
+                </Button>
+              </>
+            ) : (
+              <>
+                <Loader2 className="size-6 animate-spin text-muted-foreground/50" />
+                <p className="text-sm text-muted-foreground">Carregando conversa</p>
+              </>
+            )}
           </>
         ) : (
           <>
