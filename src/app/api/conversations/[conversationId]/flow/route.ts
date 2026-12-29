@@ -40,7 +40,7 @@ interface Msg {
 
 const REFUSED: Record<Exclude<StartResult['status'], 'started' | 'queued' | 'failed'>, string> = {
   busy: 'O robô está atendendo esta pessoa agora. Tente de novo em instantes.',
-  not_live: 'Este fluxo não está mais no ar nesta conta.',
+  not_live: 'Este fluxo não está mais no ar nesta conta, ou não está liberado para a equipe.',
   opted_out: 'A pessoa pediu para não receber mensagens automáticas.',
   already: 'A pessoa já está em um fluxo, e o robô está esperando a resposta dela.',
 };

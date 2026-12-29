@@ -105,6 +105,10 @@ export interface FlowNodeData {
   posts?: FlowPost[];
   /** Só no começo por anúncio: parte do nome, ou o código, da campanha, do conjunto ou do anúncio. Sem nada: qualquer anúncio. */
   ads?: string[];
+  /** O mesmo, marcado na lista da conta: campanhas (todos os anúncios dela, inclusive os que vierem depois) e anúncios. */
+  adList?: { id: string; name: string }[];
+  /** A equipe pode iniciar este fluxo pela conversa. Basta um dos começos ter a marca. */
+  manual?: boolean;
   // message, question
   /** Sem nada: mensagem no privado, que se adapta à janela de 24 horas. */
   via?: 'template';
@@ -218,6 +222,14 @@ export interface FlowInbound {
   postId?: string;
   /** Todos os códigos da publicação comentada, inclusive o do post original quando o comentário é no anúncio dele. */
   postIds?: string[];
+}
+
+/** Campanha de mensagem da conta, para marcar no começo do fluxo. */
+export interface AdCampaign {
+  id: string;
+  name: string;
+  active: boolean;
+  ads: { id: string; name: string; set: string; active: boolean }[];
 }
 
 export interface FlowEvent {

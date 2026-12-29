@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import { BlockIcon } from '@/components/flows/block-icon';
+import { AdPicker } from '@/components/flows/ad-picker';
 import { areaClass, Field, fieldClass, OwnerField, StageFields, TagField, TRIGGERS } from '@/components/flows/fields';
 import { OptionsPreview } from '@/components/flows/message-preview';
 import { PostPicker } from '@/components/flows/post-picker';
@@ -18,7 +19,7 @@ import { WA_BUTTONS, WA_LIST } from '@/lib/flows/message';
 import { channelsAt, momentsOf, onlyOnWhatsapp } from '@/lib/flows/moment';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
-import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
+import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, startsByComment, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
 import { outputsOf, type FlowIssue } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
 
@@ -164,7 +165,7 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
         </select>
       </Field>
       <Field label="Gatilho" hint={kind === 'live' ? 'O robô chama no Direct quem comentar enquanto a live está no ar. Em live não há resposta pública.' : undefined}>
-        <select className={fieldClass} value={kind} onChange={(e) => set({ trigger: e.target.value as TriggerKind, posts: undefined, ads: undefined })}>
+        <select className={fieldClass} value={kind} onChange={(e) => set({ trigger: e.target.value as TriggerKind, posts: undefined, ads: undefined, adList: undefined })}>
           {TRIGGERS.filter((t) => !t.platform || platform !== 'whatsapp' || t.value === kind).map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
@@ -188,18 +189,20 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
           <Field label="Quais anúncios" hint="Vale para a primeira mensagem depois do clique, seja qual for o texto.">
             <select
               className={fieldClass}
-              value={d.ads ? 'some' : 'all'}
+              value={d.adList ? 'list' : d.ads ? 'name' : 'all'}
               onChange={(e) => {
                 setAds('');
-                set({ ads: e.target.value === 'some' ? [] : undefined });
+                set({ ads: e.target.value === 'name' ? [] : undefined, adList: e.target.value === 'list' ? [] : undefined });
               }}
             >
               <option value="all">Qualquer anúncio</option>
-              <option value="some">Só os que eu escolher</option>
+              <option value="list">Marcar em uma lista</option>
+              <option value="name">Pelo nome</option>
             </select>
           </Field>
+          {d.adList && <AdPicker platform={platform === 'whatsapp' || platform === 'instagram' ? platform : undefined} value={d.adList} onChange={(adList) => set({ adList })} />}
           {d.ads && (
-            <Field label="Nome da campanha, do conjunto ou do anúncio" hint="Basta uma parte do nome, ou o código. Separe por vírgula. Exemplo: Paciente Modelo.">
+            <Field label="Nome da campanha, do conjunto ou do anúncio" hint="Basta uma parte do nome. Separe por vírgula. Vale também para campanhas novas com esse nome. Exemplo: Paciente Modelo.">
               <Input
                 className={inputClass}
                 autoComplete="off"
@@ -247,6 +250,15 @@ function TriggerForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) 
           }}
         />
       </Field>
+      {!startsByComment(kind) && (
+        <label className="flex min-h-11 items-start gap-2.5 py-1 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 flex-none accent-[var(--primary)]" checked={!!d.manual} onChange={(e) => set({ manual: e.target.checked || undefined })} />
+          <span>
+            A equipe pode iniciar este fluxo pela conversa
+            <span className="block text-xs text-muted-foreground">Ele aparece no botão “Iniciar fluxo” das conversas.</span>
+          </span>
+        </label>
+      )}
     </>
   );
 }

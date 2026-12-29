@@ -120,7 +120,8 @@ export async function simSay(flow: FlowGraph, sim: SimState, said: { text: strin
   // O comentário do teste é em um dos posts marcados, para o fluxo começar.
   const postId = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'comment')?.data.posts?.[0]?.id ?? 'teste';
   // O anúncio do teste é um dos escolhidos no começo do fluxo.
-  const ads = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'ad')?.data.ads ?? [];
+  const byAd = flow.nodes.find((n) => n.type === 'trigger' && n.data.trigger === 'ad')?.data;
+  const ads = [...(byAd?.ads ?? []), ...(byAd?.adList ?? []).map((a) => a.id)];
   const ad = kind === 'message' && said.ad ? { ad: { ids: ads, names: ads } } : {};
   const event: FlowInbound = {
     eventId: null, kind, accountId: sim.person.accountId, conversationId: 'teste', platform: sim.person.platform,

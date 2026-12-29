@@ -10,7 +10,7 @@ import { apiFetch } from '@/lib/api-client';
 import { SaveConflict } from '@/lib/flows/autosave';
 import { accountLabel, flowContextOf, type FlowListItem } from '@/lib/flows/context';
 import { stepsOf, type FlowResults } from '@/lib/flows/results';
-import type { FlowEdge, FlowNode, InstagramPost } from '@/lib/flows/types';
+import type { AdCampaign, FlowEdge, FlowNode, InstagramPost } from '@/lib/flows/types';
 import { createClient } from '@/lib/supabase/client';
 
 export type { FlowListItem };
@@ -72,6 +72,17 @@ export function useInstagramPosts(accountId: string) {
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Não foi possível carregar os posts agora.');
       return res.json();
     },
+    getNextPageParam: (last) => last.next ?? undefined,
+  });
+}
+
+/** Campanhas de mensagem da conta de anúncios, para escolher quais começam o fluxo. */
+export function useAdCampaigns(platform?: string) {
+  return useInfiniteQuery({
+    queryKey: ['flows', 'ads', platform ?? ''],
+    staleTime: 5 * 60_000,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => apiFetch<{ campaigns: AdCampaign[]; next: number | null }>(`/api/ads/campaigns?${new URLSearchParams({ page: String(pageParam), ...(platform ? { platform } : {}) })}`),
     getNextPageParam: (last) => last.next ?? undefined,
   });
 }

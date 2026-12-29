@@ -1,5 +1,6 @@
 -- Botão "Iniciar fluxo" na conversa: quem atende precisa ver o nome dos fluxos no ar, sem poder abrir nem mudar nenhum.
--- Só leitura, e só código e nome. Fluxo que começa apenas por comentário fica de fora: ele responde a um comentário.
+-- Só leitura, e só código e nome. Entram só os que o administrador liberou no começo do fluxo (manual) e que têm um
+-- começo que não seja comentário: esse responde a um comentário.
 create function public.flow_startable(p_account text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -11,6 +12,9 @@ begin
       from public.flows f
       join public.flow_versions v on v.flow_id = f.id and v.version = f.live_version
      where exists (
+       select 1 from jsonb_array_elements(v.nodes) m
+        where m.value ->> 'type' = 'trigger' and m.value -> 'data' -> 'manual' = 'true'::jsonb)
+       and exists (
        select 1 from jsonb_array_elements(v.nodes) n
         where n.value ->> 'type' = 'trigger'
           and coalesce(n.value -> 'data' ->> 'trigger', 'keyword') not in ('comment', 'live')

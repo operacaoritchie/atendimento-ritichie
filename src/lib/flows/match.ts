@@ -37,10 +37,14 @@ const isExcluded = (data: FlowNodeData, text: string): boolean =>
 
 /** O anúncio tocado é um dos escolhidos: o código inteiro, ou parte do nome. */
 const adHit = (data: FlowNodeData, ad: NonNullable<FlowInbound['ad']>): boolean =>
+  !!data.adList?.some((a) => ad.ids.includes(a.id)) ||
   !!data.ads?.some((v) => {
     const want = plain(v);
     return !!want && (ad.ids.includes(v.trim()) || ad.names.some((name) => plain(name).includes(want)));
   });
+
+/** O começo vale só para alguns anúncios, e não para qualquer um. */
+const choosesAds = (data: FlowNodeData): boolean => !!data.ads || !!data.adList;
 
 const kindsFor = (e: FlowInbound, first: boolean): TriggerKind[] =>
   // Live e post não se misturam: um fluxo de post não dispara em toda live, nem o contrário.
@@ -63,7 +67,7 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
         (n) =>
           n.type === 'trigger' &&
           (kind !== 'comment' || (chosen ? onPost(n) : !n.data.posts)) &&
-          (kind !== 'ad' || (chosen ? adHit(n.data, event.ad!) : !n.data.ads)) &&
+          (kind !== 'ad' || (chosen ? adHit(n.data, event.ad!) : !choosesAds(n.data))) &&
           (n.data.trigger ?? 'keyword') === kind &&
           (!n.data.accountId || n.data.accountId === event.accountId) &&
           !isExcluded(n.data, event.text) &&
@@ -81,8 +85,10 @@ export function findEntry(flows: FlowGraph[], event: FlowInbound, first: boolean
  * entra pelo anúncio, para a origem sair certa. Começo por comentário não serve: não há comentário para responder.
  */
 export function manualEntry(flow: FlowGraph, accountId: string, ad?: FlowInbound['ad']): FlowNode | null {
+  // Só os fluxos que o administrador liberou para a equipe.
+  if (!flow.nodes.some((n) => n.type === 'trigger' && n.data.manual)) return null;
   const starts = flow.nodes.filter((n) => n.type === 'trigger' && !startsByComment(n.data.trigger) && (!n.data.accountId || n.data.accountId === accountId));
-  const byAd = ad && (starts.find((n) => n.data.trigger === 'ad' && adHit(n.data, ad)) ?? starts.find((n) => n.data.trigger === 'ad' && !n.data.ads));
+  const byAd = ad && (starts.find((n) => n.data.trigger === 'ad' && adHit(n.data, ad)) ?? starts.find((n) => n.data.trigger === 'ad' && !choosesAds(n.data)));
   return byAd || starts.find((n) => n.data.trigger !== 'ad') || starts[0] || null;
 }
 

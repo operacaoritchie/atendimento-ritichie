@@ -66,6 +66,15 @@ describe('qual fluxo começa', () => {
     for (const ads of [['PACIENTE MODELO'], ['cj02'], ['arte 2'], ['701'], [' 801 '], ['901'], ['curso', 'janéiro']]) expect(hit(ads), ads.join()).toBe(true);
     for (const ads of [['curso'], ['70'], [], [' ']]) expect(hit(ads), ads.join()).toBe(false);
   });
+  it('marcado na lista: a campanha inteira, o conjunto ou um anúncio só, sempre pelo código', () => {
+    const hit = (id: string) => !!findEntry([flow('x', { trigger: 'ad', adList: [{ id, name: 'Conversas - Paciente Modelo' }] })], message(instagram), true);
+    for (const id of ['701', '801', '901']) expect(hit(id), id).toBe(true);
+    // O nome guardado é só para a tela: campanha de outro código não vale, mesmo com nome igual.
+    expect(hit('702')).toBe(false);
+    expect(findEntry([flow('x', { trigger: 'ad', adList: [] })], message(instagram), true)).toBeNull();
+    const [listed, everyone] = [flow('lista', { trigger: 'ad', adList: [{ id: '701', name: 'x' }] }), flow('todos', { trigger: 'ad' })];
+    expect(findEntry([everyone, listed], message(instagram), true)?.flow.id).toBe('lista');
+  });
   it('anúncio escolhido ganha de “qualquer anúncio”, e o anúncio ganha da palavra e de “qualquer mensagem”', () => {
     const any = flow('qualquer', { trigger: 'any' });
     expect(findEntry([any, key, all, mine], message(instagram, 'modelo'), true)?.flow.id).toBe('escolhido');
@@ -128,10 +137,15 @@ describe('editor, conferência, ensaio e assistente', () => {
     expect(says({ ads: ['paciente modelo'] }, [other])).toContain('já começa pelos mesmos anúncios');
     expect(says({ ads: ['curso'] }, [other])).toBe('');
     expect(says({ ads: ['curso'] }, [flow('outro', { trigger: 'ad' })])).toBe('');
+    expect(says({ adList: [{ id: '1', name: 'Curso' }] })).toBe('');
+    expect(says({ adList: [] })).toContain('error: Marque pelo menos');
+    expect(says({ adList: [{ id: '1', name: 'Paciente Modelo - BH - Janeiro' }] }, [other])).toContain('já começa pelos mesmos anúncios');
   });
   it('o ensaio separa quem veio do anúncio', async () => {
     const f = flow('x', { trigger: 'ad', ads: ['paciente modelo'] });
     const names = { stage: () => undefined, flow: () => undefined };
+    const listed = flow('y', { trigger: 'ad', adList: [{ id: '701', name: 'Paciente' }] });
+    expect((await simSay(listed, startSim('instagram', 'IG'), { text: 'Olá', ad: true }, names)).visited).toEqual(['t', 'q']);
     const came = await simSay(f, startSim('instagram', 'IG'), { text: 'Olá', ad: true }, names);
     expect(came.visited).toEqual(['t', 'q']);
     expect(came.lines[0]).toEqual({ from: 'person', text: 'Olá', ad: true });
@@ -141,5 +155,6 @@ describe('editor, conferência, ensaio e assistente', () => {
   it('o assistente aceita o começo e recusa lista vazia', () => {
     expect(blockData.safeParse({ trigger: 'ad', ads: ['Paciente Modelo'] }).success).toBe(true);
     expect(blockData.safeParse({ trigger: 'ad', ads: [] }).success).toBe(false);
+    expect(blockData.safeParse({ trigger: 'ad', adList: [{ id: '1', name: 'x' }], manual: true }).success).toBe(true);
   });
 });

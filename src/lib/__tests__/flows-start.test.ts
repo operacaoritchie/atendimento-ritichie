@@ -19,7 +19,7 @@ const F = '00000000-0000-4000-8000-000000000001';
 const start = (id: string, data: FlowNodeData): FlowNode => ({ id, type: 'trigger', data: { accountId: 'IG', ...data }, position: { x: 0, y: 0 } });
 const starts = {
   comment: start('comment', { trigger: 'comment' }),
-  word: start('word', { trigger: 'keyword', keywords: [{ value: 'modelo', match: 'startsWith' }] }),
+  word: start('word', { manual: true, trigger: 'keyword', keywords: [{ value: 'modelo', match: 'startsWith' }] }),
   ad: start('ad', { trigger: 'ad', ads: ['paciente modelo'] }),
 };
 const say = (id: string, text: string): FlowNode => ({ id, type: 'question', data: { messages: [{ text }] }, position: { x: 0, y: 0 } });
@@ -43,7 +43,8 @@ describe('por onde a pessoa entra', () => {
     expect(manualEntry(flow(), 'IG')?.id).toBe('word');
     expect(manualEntry(flow(), 'IG', { ids: ['5'], names: ['Curso'] })?.id).toBe('word');
     expect(manualEntry(flow([starts.comment]), 'IG', ad)).toBeNull();
-    expect(manualEntry(flow([starts.ad]), 'IG')?.id).toBe('ad');
+    expect(manualEntry(flow([starts.ad]), 'IG')).toBeNull();
+    expect(manualEntry(flow([{ ...starts.ad, data: { ...starts.ad.data, manual: true } }]), 'IG')?.id).toBe('ad');
     expect(manualEntry(flow(), 'OUTRA', ad)).toBeNull();
   });
   it('lê o anúncio guardado na conversa', () => {
@@ -114,6 +115,7 @@ describe('rota do botão', () => {
       [{ session: { id: 'S', nodeId: 'ola', waiting: 'reply', vars: {}, flow: flow() } }, 'já está em um fluxo'],
       [{ flows: [] }, 'não está mais no ar'],
       [{ flows: [flow([starts.comment])] }, 'não está mais no ar'],
+      [{ flows: [flow([starts.comment, starts.ad])] }, 'não está mais no ar'],
     ];
     for (const [over, text] of cases) {
       const base = begin;
@@ -124,7 +126,7 @@ describe('rota do botão', () => {
       begin = base;
     }
     expect(sent()).toEqual([]);
-    expect(commits()).toEqual([{}, {}, {}, {}]);
+    expect(commits()).toEqual([{}, {}, {}, {}, {}]);
   });
   it('envio recusado aparece para quem clicou', async () => {
     zernioFetch.mockImplementation(async (path: string, init?: RequestInit) =>
