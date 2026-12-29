@@ -49,6 +49,11 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 
 As chamadas à Zernio têm tempo limite de 30 s até a resposta começar (120 s em envio de arquivo). Passado o prazo, a rota devolve 504 em JSON (`upstream_timeout`). As três sincronizações têm `maxDuration` de 120 s.
 
+A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que usa a conta. Para não gastar à toa:
+
+- **Contas, perfis e modelos** ficam guardados em `src/lib/server/shared-cache.ts`, no cache da Vercel, que todos os servidores dividem (5 minutos para contas e perfis, 2 para modelos). A tela de Integrações lê de novo ao atualizar, e publicar um fluxo sempre confere os modelos na hora.
+- **Sincronização de leads:** lê todas as páginas ao abrir o CRM, a cada 10 minutos e no botão de atualizar. Nas outras rodadas (`scope=recent`) para na primeira conversa parada há mais de uma hora. Quem decide é `src/lib/lead-sync-runner.ts`.
+
 ## Banco de dados
 
 Tudo está em `supabase/migrations/`, em 41 arquivos, para rodar em ordem.

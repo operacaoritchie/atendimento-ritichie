@@ -11,7 +11,7 @@ import { applyChange, channelsOf, describeFlow, shapeOf, type FlowChange } from 
 import { McpToolError, norm, type McpContext } from '@/lib/mcp/tools';
 import { UUID, dbFail, needAdmin, needSend, needWrite } from '@/lib/mcp/write-tools';
 import { fetchMessageAccounts } from '@/lib/server/settings';
-import { listTemplates } from '@/lib/server/templates';
+import { listTemplates, recentTemplates } from '@/lib/server/templates';
 import { listInstagramPosts, NO_COMMENTS_ACCESS } from '@/lib/server/instagram-posts';
 import { hasApiKey } from '@/lib/server/zernio';
 import { bodyOf, usableInFlow, variablesOf } from '@/lib/whatsapp/template-draft';
@@ -29,8 +29,11 @@ async function loadList(ctx: McpContext): Promise<FlowListItem[]> {
   return (data ?? []) as FlowListItem[];
 }
 
-/** Tudo que um fluxo pode usar. A Zernio fora do ar não derruba a leitura: só fica sem contas e modelos. */
-async function loadContext(ctx: McpContext) {
+/**
+ * Tudo que um fluxo pode usar. A Zernio fora do ar não derruba a leitura: só fica sem contas e modelos.
+ * Os modelos podem ter 2 minutos de atraso, menos para publicar (`fresh`), que confere a situação de agora.
+ */
+async function loadContext(ctx: McpContext, opts?: { fresh?: boolean }) {
   const [flows, pipelines, stages, tags, zernio] = await Promise.all([
     loadList(ctx),
     ctx.db.from('pipelines').select('id, name, position').order('position'),
@@ -43,7 +46,7 @@ async function loadContext(ctx: McpContext) {
   dbFail(tags.error, 'ler as etiquetas');
   const accounts = zernio && !(zernio instanceof Response) ? zernio.accounts : null;
   const whatsapp = accounts?.find((a) => a.platform === 'whatsapp')?._id;
-  const templates = whatsapp ? await listTemplates(whatsapp).catch(() => null) : null;
+  const templates = whatsapp ? await (opts?.fresh ? listTemplates : recentTemplates)(whatsapp).catch(() => null) : null;
   const parts = {
     flows, accounts: accounts ?? [], templates,
     pipelines: (pipelines.data ?? []) as Pipeline[], stages: (stages.data ?? []) as PipelineStage[], tags: (tags.data ?? []) as Tag[],
@@ -355,7 +358,7 @@ export async function tirarFluxoDoAr(ctx: McpContext, args: { fluxo: string }) {
 export async function publicarFluxo(ctx: McpContext, args: { fluxo: string; revisao: string }) {
   await needSend(ctx, 'publicar um fluxo');
   needAdmin(ctx, 'publicar fluxos');
-  const c = await loadContext(ctx);
+  const c = await loadContext(ctx, { fresh: true });
   const flow = await open(ctx, c.flows, args.fluxo);
   if (args.revisao !== flow.updated_at) throw new McpToolError('O fluxo mudou depois que você o leu. Abra de novo com ver_fluxo antes de publicar.');
   if (!c.zernioOk) throw new McpToolError('A Zernio não respondeu, então não dá para conferir as contas e os modelos. Tente de novo em instantes.');

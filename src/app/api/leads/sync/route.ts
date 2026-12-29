@@ -17,6 +17,8 @@ import { SYSTEM_PARTICIPANTS, type ServerLead } from '@/lib/webhook-lead';
 
 const MAX_PAGES = 5;
 const MAX_INSTAGRAM_PAGES = 3;
+/** Rodada curta: para de virar páginas ao passar disto. Precisa ser bem maior que o intervalo entre as completas. */
+const RECENT_MS = 60 * 60_000;
 const MAX_FORM_FETCHES = 25;
 const CONCURRENCY = 5;
 /** Leads whose messages are read per sync, so the first runs fill in the history gradually. */
@@ -26,6 +28,24 @@ const MESSAGES_PAGE = 100;
 interface ConversationsPage {
   data?: Conversation[];
   pagination?: { hasMore?: boolean; nextCursor?: string | null };
+}
+
+/**
+ * As conversas vêm da mais nova para a mais antiga: quando a página chega em conversa parada desde antes de
+ * `since`, as próximas são todas mais antigas. Se alguma vier fora de ordem ou sem data, não dá mais para
+ * afirmar isso naquele canal: lê tudo, como na rodada completa.
+ */
+function stopBefore(since: number): (page: Conversation[]) => boolean {
+  let previous = Infinity;
+  let ordered = true;
+  return (page) => {
+    for (const { updatedTime } of page) {
+      const time = Date.parse(updatedTime);
+      if (Number.isNaN(time) || time > previous) ordered = false;
+      previous = time;
+    }
+    return ordered && previous < since;
+  };
 }
 
 async function inChunks<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
@@ -169,17 +189,22 @@ export async function POST(req: Request) {
   });
   const selected = new Set(selectedAccountIds);
 
+  // `scope=recent`: só o que mexeu na última hora. A tela pede a completa ao abrir, a cada 10 minutos e no botão.
+  const recentOnly = new URL(req.url).searchParams.get('scope') === 'recent';
+  const since = recentOnly ? Date.now() - RECENT_MS : -Infinity;
+
   const conversations: Conversation[] = [];
+  const whatsappDone = stopBefore(since);
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const params = new URLSearchParams({ platform: 'whatsapp', limit: '100' });
+    const params = new URLSearchParams({ platform: 'whatsapp', limit: '100', sortOrder: 'desc' });
     if (cursor) params.set('cursor', cursor);
     const res = await zernioFetch(`/v1/inbox/conversations?${params}`);
     if (!res.ok) return passthrough(res);
     const body = (await res.json()) as ConversationsPage;
     conversations.push(...(body.data ?? []));
     cursor = body.pagination?.nextCursor ?? null;
-    if (!body.pagination?.hasMore || !cursor) break;
+    if (!body.pagination?.hasMore || !cursor || whatsappDone(body.data ?? [])) break;
   }
 
   const blocked = await readBlocklist(supabase);
@@ -359,16 +384,17 @@ export async function POST(req: Request) {
   if (hasInstagramLeads) {
     try {
       const igConversations: Conversation[] = [];
+      const instagramDone = stopBefore(since);
       let igCursor: string | null = null;
       for (let page = 0; page < MAX_INSTAGRAM_PAGES; page++) {
-        const params = new URLSearchParams({ platform: 'instagram', limit: '100' });
+        const params = new URLSearchParams({ platform: 'instagram', limit: '100', sortOrder: 'desc' });
         if (igCursor) params.set('cursor', igCursor);
         const res = await zernioFetch(`/v1/inbox/conversations?${params}`);
         if (!res.ok) break;
         const body = (await res.json()) as ConversationsPage;
         igConversations.push(...(body.data ?? []));
         igCursor = body.pagination?.nextCursor ?? null;
-        if (!body.pagination?.hasMore || !igCursor) break;
+        if (!body.pagination?.hasMore || !igCursor || instagramDone(body.data ?? [])) break;
       }
       igConversations.forEach((c) => {
         if (selected.has(c.accountId)) touchLinked(c);

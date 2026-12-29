@@ -218,6 +218,15 @@ describe('montar fluxos pelo assistente', () => {
 });
 
 describe('publicar e tirar do ar', () => {
+  it('consultas seguidas dividem a leitura dos modelos, mas publicar confere de novo na Zernio', async () => {
+    const reads = () => upstream.mock.calls.filter(([url]) => String(url).includes('/v1/whatsapp/templates')).length;
+    await verFluxo(ctx(), { fluxo: 'live' });
+    const before = reads();
+    await verFluxo(ctx(), { fluxo: 'live' });
+    expect(reads()).toBe(before);
+    await publicarFluxo(ctx(), { fluxo: FLOW, revisao: REV });
+    expect(reads()).toBe(before + 1);
+  });
   it('publica com a chave de envio, a revisão lida e a conferência limpa', async () => {
     const c = ctx();
     expect(await publicarFluxo(c, { fluxo: FLOW, revisao: REV })).toMatchObject({ publicado: true, versao: 3 });

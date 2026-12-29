@@ -1,33 +1,47 @@
 import { CRM_PLATFORMS } from '@/lib/capabilities';
 import type { Account, Profile } from '@/lib/types';
+import { remember } from './shared-cache';
 import { passthrough, zernioFetch } from './zernio';
 
 export const SETTINGS_COOKIE_NAME = 'unified-inbox-settings';
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
-const ACCOUNTS_CACHE_TTL_MS = 60 * 1000;
-let cache: {
-  data: { accounts: Account[]; profiles: Profile[] };
-  expiresAt: number;
-} | null = null;
+const ACCOUNTS_TTL_SECONDS = 5 * 60;
+
+interface ConnectedAccounts {
+  accounts: Account[];
+  profiles: Profile[];
+}
 
 /**
  * Fetch connected accounts (filtered to the CRM platforms: WhatsApp and Instagram) + profiles.
  * On upstream failure returns the passthrough Response so 401/403 envelopes
  * reach the client intact; callers must check `instanceof Response`.
  *
- * Successful results are cached in-memory for 60s (this runs on every
- * conversations poll, every 10s, and would otherwise burn rate-limit budget
- * upstream). Error Responses are never cached. Pass `forceRefresh: true` to
- * bypass the cache (settings page data paths, where staleness is user-visible).
+ * Successful results are shared by every server instance for 5 minutes (this runs on
+ * every conversations poll and every lead sync, and would otherwise burn rate-limit
+ * budget upstream). Error Responses are never cached. Pass `forceRefresh: true` to
+ * read again and replace the cached list (settings page, where staleness is user-visible).
  */
 export async function fetchMessageAccounts(opts?: {
   forceRefresh?: boolean;
-}): Promise<{ accounts: Account[]; profiles: Profile[] } | Response> {
-  if (!opts?.forceRefresh && cache && cache.expiresAt > Date.now()) {
-    return cache.data;
-  }
+}): Promise<ConnectedAccounts | Response> {
+  let failed: Response | null = null;
+  const data = await remember<ConnectedAccounts>(
+    'accounts',
+    ACCOUNTS_TTL_SECONDS,
+    async () => {
+      const result = await loadAccounts();
+      if (!(result instanceof Response)) return result;
+      failed = result;
+      return null;
+    },
+    { fresh: opts?.forceRefresh },
+  );
+  return data ?? failed ?? Response.json({ error: 'A Zernio não devolveu as contas.' }, { status: 502 });
+}
 
+async function loadAccounts(): Promise<ConnectedAccounts | Response> {
   const [accountsRes, profilesRes] = await Promise.all([
     zernioFetch('/v1/accounts'),
     zernioFetch('/v1/profiles'),
@@ -42,9 +56,7 @@ export async function fetchMessageAccounts(opts?: {
     (a) =>
       CRM_PLATFORMS.includes(a.platform) && a.isActive !== false && a.enabled !== false,
   );
-  const data = { accounts, profiles: profilesBody.profiles ?? [] };
-  cache = { data, expiresAt: Date.now() + ACCOUNTS_CACHE_TTL_MS };
-  return data;
+  return { accounts, profiles: profilesBody.profiles ?? [] };
 }
 
 export function hasSettingsCookie(cookieHeader: string | null): boolean {

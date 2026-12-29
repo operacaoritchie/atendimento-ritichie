@@ -24,6 +24,7 @@ import type { Goal, GoalKind, GoalProgressData } from '@/lib/goals';
 import { instagramLeadRow } from '@/lib/instagram-lead';
 import type { LeadConversationLink } from '@/lib/lead-conversations';
 import { LeadSnapshot } from '@/lib/lead-snapshot';
+import { LeadSyncRunner } from '@/lib/lead-sync-runner';
 import { phoneKey } from '@/lib/meta-capi';
 import { createClient } from '@/lib/supabase/client';
 import type { Conversation } from '@/lib/types';
@@ -192,15 +193,10 @@ export interface SyncResult {
   pending: number;
 }
 
-let syncInFlight: Promise<SyncResult> | null = null;
-
-/** One sync at a time: callers that arrive while it runs share the same request. */
-function postLeadSync(): Promise<SyncResult> {
-  syncInFlight ??= apiFetch<SyncResult>('/api/leads/sync', { method: 'POST' }).finally(() => {
-    syncInFlight = null;
-  });
-  return syncInFlight;
-}
+/** One sync at a time for the whole tab: callers that arrive while it runs share the same request. */
+const leadSync = new LeadSyncRunner<SyncResult>((scope) =>
+  apiFetch<SyncResult>(`/api/leads/sync${scope === 'recent' ? '?scope=recent' : ''}`, { method: 'POST' }),
+);
 
 /** Pulls new WhatsApp conversations from Zernio into the leads table (manual trigger). */
 export function useLeadSync() {
@@ -211,7 +207,7 @@ export function useLeadSync() {
     async (opts?: { silent?: boolean }) => {
       setSyncing(true);
       try {
-        const result = await postLeadSync();
+        const result = await leadSync.run({ full: !opts?.silent });
         await queryClient.invalidateQueries({ queryKey: crmKeys.leads });
         if (result.measured > 0) {
           await queryClient.invalidateQueries({ queryKey: ['crm', 'metrics'] });
