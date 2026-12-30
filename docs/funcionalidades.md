@@ -49,6 +49,7 @@ Quem está em mais de um funil é **uma pessoa com vários negócios**. Cada neg
 
 - **No painel do lead**, a seção "Negócios desta pessoa" lista os outros e troca de um para o outro.
 - **Novo negócio em outro funil:** aparece nos funis em que a pessoa ainda não tem um negócio aberto. Exige a permissão de mover etapa.
+- **Excluir este negócio** (só administrador): tira a pessoa daquele funil e mantém os outros negócios e as conversas. Excluir em Contatos apaga a pessoa inteira.
 - **Possível duplicado:** aparece quando outro contato tem o mesmo telefone, inclusive o digitado em um fluxo. **Juntar** pede confirmação. No mesmo funil, os dois cards viram um (fica o do WhatsApp, com notas, etiquetas e conversas dos dois). Em funis diferentes, os dois negócios continuam, ligados à mesma pessoa. Não há botão para separar.
 - **No robô:** um bloco que manda para outro funil abre outro negócio, em vez de tirar a pessoa do funil em que ela está.
 - **Dashboard e metas** contam negócios: uma pessoa em dois funis conta uma vez em cada.
