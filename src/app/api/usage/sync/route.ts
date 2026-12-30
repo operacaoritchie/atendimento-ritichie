@@ -59,6 +59,8 @@ export async function POST() {
       .from('leads')
       .select('id, account_id, conversation_id, last_message_at, ledger_synced_at')
       .gte('last_message_at', since.toISOString())
+      // O segundo negócio da pessoa mostra a mensagem do primeiro: a conversa é lida uma vez só.
+      .not('conversation_id', 'like', 'deal:%')
       .order('last_message_at', { ascending: false })
       .range(from, from + 999);
     if (error) return Response.json({ error: error.message, code: 'db_error' }, { status: 500 });

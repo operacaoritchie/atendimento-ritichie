@@ -46,8 +46,13 @@ export interface LeadSource {
   flowAt?: string;
 }
 
+/**
+ * Um negócio: a pessoa em um funil. Quem está em dois funis tem duas linhas, com o mesmo `person_id`.
+ * Ver src/lib/person.ts.
+ */
 export interface Lead {
   id: string;
+  person_id: string;
   account_id: string;
   conversation_id: string;
   platform: string;

@@ -129,16 +129,13 @@ export function useLeads() {
   });
 }
 
-/** Segunda conversa dos leads que falam no Direct e no WhatsApp. */
+/** As outras conversas de cada pessoa: o Direct e o WhatsApp, e as que estão no outro negócio dela. */
 export function useLeadConversations() {
   return useQuery({
     queryKey: crmKeys.leadConversations,
     refetchInterval: 60_000,
     queryFn: async (): Promise<LeadConversationLink[]> => {
-      const { data, error } = await createClient()
-        .from('lead_conversations')
-        .select('account_id, conversation_id, platform, lead_id')
-        .limit(5000);
+      const { data, error } = await createClient().rpc('lead_links');
       fail(error);
       return (data ?? []) as LeadConversationLink[];
     },
@@ -739,6 +736,48 @@ async function inChunks(
   return { error: null };
 }
 
+/** Abre outro negócio para a pessoa deste lead, em um funil onde ela ainda não tem um aberto. Devolve o id. */
+export function useNewDeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { leadId: string; stageId: string }) => {
+      const { data, error } = await createClient().rpc('person_new_deal', { p_lead: v.leadId, p_stage: v.stageId });
+      fail(error);
+      return data as string;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: crmKeys.leads }),
+        queryClient.invalidateQueries({ queryKey: crmKeys.leadConversations }),
+      ]);
+      toast.success('Negócio aberto');
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível abrir o negócio'),
+  });
+}
+
+/** Junta duas pessoas. No mesmo funil os dois cards viram um (fica `keepId`); em funis diferentes os dois continuam. */
+export function useMergePeople() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { keepId: string; otherId: string }) => {
+      const { data, error } = await createClient().rpc('person_merge', { p_keep: v.keepId, p_other: v.otherId });
+      fail(error);
+      return data as 'merged' | 'linked';
+    },
+    onSuccess: async (result, v) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: crmKeys.leads }),
+        queryClient.invalidateQueries({ queryKey: crmKeys.leadConversations }),
+        queryClient.invalidateQueries({ queryKey: crmKeys.leadTags }),
+        queryClient.invalidateQueries({ queryKey: crmKeys.notes(v.keepId) }),
+      ]);
+      toast.success(result === 'merged' ? 'Agora é um card só' : 'Agora são negócios da mesma pessoa');
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível juntar'),
+  });
+}
+
 /** Ações em lote da lista de contatos: etiqueta e responsável de vários leads de uma vez. */
 export function useBulkLeadActions() {
   const queryClient = useQueryClient();
@@ -782,13 +821,20 @@ export function useBulkLeadActions() {
  * Exclui leads (só administrador: o banco recusa a quem não for). Antes de apagar, põe o telefone de cada um
  * na lista de bloqueio, senão a sincronização com a Zernio recriaria o card na próxima rodada.
  * Apagar também leva as notas, o histórico, as etiquetas e os envios à Meta do lead; não dá para desfazer.
+ * Quem ainda fica com outro negócio não é bloqueado: a pessoa continua no CRM, e o banco passa a conversa para ele.
  */
 export function useDeleteLeads() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (leads: Pick<Lead, 'id' | 'phone'>[]) => {
+    mutationFn: async (leads: Pick<Lead, 'id' | 'phone' | 'person_id'>[]) => {
       const supabase = createClient();
-      const keys = [...new Set(leads.map((l) => phoneKey(l.phone)).filter((k): k is string => !!k))];
+      const going = new Set(leads.map((l) => l.id));
+      const staying = new Set(
+        (queryClient.getQueryData<Lead[]>(crmKeys.leads) ?? []).filter((l) => !going.has(l.id)).map((l) => l.person_id),
+      );
+      const keys = [
+        ...new Set(leads.filter((l) => !staying.has(l.person_id)).map((l) => phoneKey(l.phone)).filter((k): k is string => !!k)),
+      ];
       if (keys.length > 0) {
         const { error } = await supabase
           .from('lead_blocklist')
@@ -808,6 +854,7 @@ export function useDeleteLeads() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: crmKeys.leads }),
         queryClient.invalidateQueries({ queryKey: crmKeys.leadTags }),
+        queryClient.invalidateQueries({ queryKey: crmKeys.leadConversations }),
       ]),
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível excluir os contatos'),
   });

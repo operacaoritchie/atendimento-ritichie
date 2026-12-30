@@ -49,13 +49,13 @@ function data(over: Partial<FakeDbData['tables']> = {}, live = false, settings =
     flow_versions: [{ flow_id: FLOW, version: 2, name: 'Live', nodes: nodes.slice(0, 2), edges: edges.slice(0, 1) }],
     whatsapp_template_drafts: [],
     leads: [{ id: LEAD, name: 'João Fictício', stage_id: 's1', platform: 'instagram', account_id: 'conta-ig', conversation_id: 'c-ig' }],
-    lead_conversations: [{ lead_id: LEAD, account_id: 'conta-wa', conversation_id: 'c-wa', platform: 'whatsapp' }],
     ...over,
     flows,
   };
   return {
     tables,
     rpc: {
+      lead_links: () => [{ lead_id: LEAD, account_id: 'conta-wa', conversation_id: 'c-wa', platform: 'whatsapp' }],
       flow_list: () => tables.flows.map((f) => ({ id: f.id, name: f.name, live: f.live_version !== null && f.live_version !== undefined, dirty: true, updated_at: f.updated_at, published_at: null, nodes: f.nodes, started: 3, leads: 2, waiting: 1 })),
       flow_publish: () => 3,
       flow_unpublish: () => 1,

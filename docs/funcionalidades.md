@@ -43,7 +43,20 @@ Limites conhecidos: o valor em R$ é escondido na tela, não no banco; lead sem 
 - **Filtros:** busca, responsável, etiqueta, campanha, aguardando resposta, ação atrasada e janela grátis.
 - **Radar:** selo "Espera há…" (a última mensagem é do lead; aparece com 1 h e fica crítico com 24 h) e "Esfriando…" (a última é nossa; aparece com 2 dias e fica crítico com 7), com uma faixa de contadores que funciona como filtro.
 
+## Negócios da pessoa
+
+Quem está em mais de um funil é **uma pessoa com vários negócios**. Cada negócio tem a sua etapa, o seu valor e o seu responsável. As conversas são as mesmas.
+
+- **No painel do lead**, a seção "Negócios desta pessoa" lista os outros e troca de um para o outro.
+- **Novo negócio em outro funil:** aparece nos funis em que a pessoa ainda não tem um negócio aberto. Exige a permissão de mover etapa.
+- **Possível duplicado:** aparece quando outro contato tem o mesmo telefone, inclusive o digitado em um fluxo. **Juntar** pede confirmação. No mesmo funil, os dois cards viram um (fica o do WhatsApp, com notas, etiquetas e conversas dos dois). Em funis diferentes, os dois negócios continuam, ligados à mesma pessoa. Não há botão para separar.
+- **No robô:** um bloco que manda para outro funil abre outro negócio, em vez de tirar a pessoa do funil em que ela está.
+- **Dashboard e metas** contam negócios: uma pessoa em dois funis conta uma vez em cada.
+- **Meta:** só o negócio que tem a conversa ou o formulário manda evento de conversão.
+
 ## Contatos (`/contatos`)
+
+Uma linha por pessoa. Com mais de um negócio aparece "+1 negócio". Excluir o contato apaga todos os negócios dele.
 
 - Todos os leads em uma tabela (cartões no celular), incluindo os ganhos e os perdidos.
 - Busca por nome, @usuário, telefone, campanha, etiqueta e respostas do formulário.

@@ -28,6 +28,7 @@ export function LeadCard({
   stageKind,
   ownerName,
   tags = [],
+  deals = 1,
   dragging,
   compact = false,
   canDrag = true,
@@ -40,6 +41,8 @@ export function LeadCard({
   stageKind: StageKind;
   ownerName?: string;
   tags?: Tag[];
+  /** Quantos negócios a pessoa tem, contando este. */
+  deals?: number;
   dragging: boolean;
   /** Densidade compacta: uma linha por lead. */
   compact?: boolean;
@@ -159,6 +162,7 @@ export function LeadCard({
           <div className="flex min-h-4 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               {ownerName && <span className="truncate">{ownerName}</span>}
+              {deals > 1 && <span className="flex-none" title="A pessoa também está em outro funil">{deals} negócios</span>}
               {tags.length > 0 && (
                 <span
                   className="flex min-w-0 max-w-[55%] flex-none items-center gap-1"

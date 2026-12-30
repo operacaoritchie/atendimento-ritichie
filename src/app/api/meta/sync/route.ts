@@ -67,6 +67,7 @@ async function matchLeadIds(db: Db, now: Date): Promise<number> {
     .select('id, phone, created_at')
     .is('meta_lead_id', null)
     .not('phone', 'is', null)
+    .not('conversation_id', 'like', 'deal:%')
     .gte('created_at', since)
     .order('created_at', { ascending: true })
     .limit(1000);

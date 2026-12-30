@@ -13,6 +13,7 @@
 import { isBlocked, type Blocklist } from './blocklist';
 import type { FormAnswers } from './lead-form';
 import { isMetaLeadId, matchFormLeads, phoneKey, type FormLeadLite } from './meta-capi';
+import { hasConversation } from './person';
 
 export const FORM_CONVERSATION_PREFIX = 'form:';
 
@@ -192,7 +193,7 @@ export function planFormImport(
   const byId = new Map(fresh.map((f) => [f.leadgenId, f]));
   const hasAnswers = new Map(leads.map((l) => [l.id, l.has_answers]));
 
-  const candidates = leads.filter((l) => !l.meta_lead_id && !isFormCard(l.conversation_id));
+  const candidates = leads.filter((l) => !l.meta_lead_id && hasConversation(l.conversation_id));
   const lite: FormLeadLite[] = fresh.map((f) => ({ leadgenId: f.leadgenId, createdTime: f.createdTime, phone: f.phone }));
   const link: LinkAction[] = [];
   const linked = new Set<string>();

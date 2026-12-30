@@ -1,7 +1,8 @@
 import { canSeeChannel, canSend } from '@/lib/crm-access';
 import { loadMcpSettings } from '@/lib/mcp/settings';
 import { loadLead } from '@/lib/mcp/write-tools';
-import { McpToolError, type McpContext } from '@/lib/mcp/tools';
+import { conversationsOf, McpToolError, type McpContext } from '@/lib/mcp/tools';
+import { hasConversation } from '@/lib/person';
 import { humanReplied } from '@/lib/server/flows';
 import { recordSent } from '@/lib/server/ledger';
 import { hasApiKey, zernioFetch } from '@/lib/server/zernio';
@@ -45,17 +46,21 @@ export async function enviarMensagem(ctx: McpContext, args: EnviarMensagemArgs) 
 
   const lead = await loadLead(ctx.db, args.id);
   if (!canSeeChannel(ctx.me, lead.platform)) throw new McpToolError('Você não tem acesso a este canal.');
-  if (!lead.conversation_id || lead.conversation_id.startsWith('form:') || !lead.account_id) {
+  // O segundo negócio da pessoa não tem conversa própria: vale a dela, no mesmo canal.
+  const conv = hasConversation(lead.conversation_id)
+    ? { account_id: lead.account_id, conversation_id: lead.conversation_id }
+    : (await conversationsOf(ctx.db, lead)).find((c) => c.platform === lead.platform);
+  if (!conv?.account_id) {
     throw new McpToolError(
       'Este lead só preencheu o formulário e ainda não tem conversa. A primeira mensagem para ele precisa ser um template, enviado pelo CRM.',
     );
   }
   if (!hasApiKey()) throw new McpToolError('O envio não está configurado no servidor (falta a chave da Zernio).');
 
-  const upstream = await zernioFetch(`/v1/inbox/conversations/${encodeURIComponent(lead.conversation_id)}/messages`, {
+  const upstream = await zernioFetch(`/v1/inbox/conversations/${encodeURIComponent(conv.conversation_id)}/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ accountId: lead.account_id, message: text }),
+    body: JSON.stringify({ accountId: conv.account_id, message: text }),
   });
   const raw = await upstream.text();
   let json: Record<string, unknown> | null = null;
@@ -77,13 +82,13 @@ export async function enviarMensagem(ctx: McpContext, args: EnviarMensagemArgs) 
     );
   }
 
-  await humanReplied(ctx.db, lead.account_id, lead.conversation_id);
+  await humanReplied(ctx.db, conv.account_id, conv.conversation_id);
   const data = json?.data as { messageId?: unknown } | undefined;
   if (typeof data?.messageId === 'string' && data.messageId) {
     await recordSent(ctx.db, {
       messageId: data.messageId,
-      accountId: lead.account_id,
-      conversationId: lead.conversation_id,
+      accountId: conv.account_id,
+      conversationId: conv.conversation_id,
       kind: 'text',
     });
   }

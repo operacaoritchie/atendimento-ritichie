@@ -56,18 +56,19 @@ A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que 
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 46 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 47 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
 | `team_members`, `team_invites` | Equipe, aprovação, papel, permissões e canais |
 | `pipeline_stages` | Etapas do funil, tipo (andamento, ganho, perda) e evento da Meta por caminho |
-| `leads` | Um por conversa (ou por formulário): etapa, responsável, valor, motivo, data marcada, próxima ação, origem, campos de mensagem |
+| `leads` | Um **negócio**: a pessoa em um funil. `person_id` diz de quem é (linhas com o mesmo valor são da mesma pessoa). Guarda etapa, responsável, valor, motivo, data marcada, próxima ação, origem, campos de mensagem |
 | `lead_notes`, `lead_events` | Notas e histórico de mudanças |
 | `tags`, `lead_tags` | Etiquetas |
 | `lead_date_types` | Tipos da data marcada |
 | `lead_automations` | Regras por origem |
 | `lead_conversations` | Segunda conversa de um lead: a mesma pessoa no Direct e no WhatsApp, em um card só. Vê quem vê o lead e o canal dela; ninguém grava direto |
+| `lead_merges` | O card que sumiu quando dois viraram um, para conferir. Só administrador lê; some junto com o card que ficou |
 | `flows`, `flow_versions` | O desenho que está sendo editado e cada versão publicada. O que roda é a versão publicada |
 | `flow_people`, `flow_sessions` | Quem passou por um fluxo (respostas, etiquetas, pausa do robô) e em que bloco está. Só pelas funções do banco |
 | `flow_events`, `flow_inbound` | O que aconteceu em cada bloco e os avisos já tratados (7 dias), para não repetir |
@@ -88,6 +89,16 @@ O esquema `private` guarda as funções de apoio das regras de acesso (`is_admin
 **Gatilhos em `leads` que rodam quando o lead nasce**, nesta ordem (antes de gravar, por ordem alfabética do nome): `leads_00_blocklist` (descarta, sem erro, a linha cujo telefone está em `lead_blocklist`; o `00` no nome garante que rode primeiro), `leads_automation_owner` (define o responsável pela regra de origem) e, depois de gravar, `leads_automation_tags` (aplica as etiquetas). A mesma lógica de chave de telefone existe no banco (`private.phone_key`) e no código (`phoneKey()` em `src/lib/meta-capi.ts`) e precisa ficar igual nos dois.
 
 **Excluir lead** é feito pelo navegador direto no Supabase: a regra `leads_delete` só aceita administrador, e as notas, o histórico, as etiquetas e os eventos da Meta do lead saem em cascata. Antes de apagar, o app grava o telefone na `lead_blocklist` (`useDeleteLeads`, em `src/hooks/useCrm.ts`).
+
+### Uma pessoa, vários negócios
+
+- **Pessoa** é o conjunto de linhas de `leads` com o mesmo `person_id`. Não há tabela separada: nome, telefone e @ ficam no negócio, e um gatilho os repete no segundo.
+- **A conversa fica em um negócio só** (`account_id` + `conversation_id` é único). O segundo guarda `deal:<id>`, como o card de formulário guarda `form:<id>`. Antes de chamar a Zernio com um `conversation_id`, use `hasConversation()` (`src/lib/person.ts`).
+- **As conversas da pessoa** vêm de `lead_links()`, com as regras de responsável e de canal. Quem cuida de um negócio vê as conversas da pessoa inteira, nos canais liberados para ele.
+- **Junta sozinho** só com prova forte: o número da conversa do WhatsApp ou o código do botão do Direct. Telefone digitado só gera aviso, e a equipe confirma (`person_merge`).
+- **Robô:** `private.current_deal` escolhe o negócio atual (o aberto mais novo). O bloco de lead que manda para outro funil abre outro negócio, a não ser que o card ainda esteja em "Novo lead".
+- **Apagar um negócio** passa a conversa para o outro da mesma pessoa.
+- Ninguém grava `person_id` pela própria sessão: o gatilho `leads_person` ignora o valor.
 
 ## Permissões: três camadas
 

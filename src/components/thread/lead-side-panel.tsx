@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { KanbanSquare, RefreshCw, UserPlus, UserRound } from 'lucide-react';
 import { LeadPanel } from '@/components/pipeline/lead-panel';
+import { PersonSection } from '@/components/pipeline/person-section';
 import {
   DealSection,
   FormAnswersSection,
@@ -25,8 +26,10 @@ import type { Conversation, Selection } from '@/lib/types';
 function useConversationLead(selected: Selection | null) {
   const leads = useLeads();
   const links = useLeadConversations();
+  const stages = useStages();
+  const isOpen = (id: string) => stages.data?.find((s) => s.id === id)?.kind === 'open';
   const lead = selected
-    ? leadOfConversation(leads.data ?? [], links.data ?? [], selected.accountId, selected.conversationId)
+    ? leadOfConversation(leads.data ?? [], links.data ?? [], selected.accountId, selected.conversationId, isOpen)
     : null;
   // Sem as segundas conversas ainda, a tela diria "não é um lead" por um instante.
   return { lead, isLoading: leads.isLoading || links.isLoading };
@@ -131,13 +134,21 @@ export function LeadSidePanel({
           </Button>
         </div>
       ) : (
-        <SideBody key={lead.id} lead={lead} stages={stages.data ?? []} />
+        <PersonSide key={lead.id} lead={lead} stages={stages.data ?? []} />
       )}
     </aside>
   );
 }
 
-function SideBody({ lead, stages }: { lead: Lead; stages: PipelineStage[] }) {
+/** Abre no negócio atual da conversa; a lista de negócios da pessoa troca o que aparece. */
+function PersonSide({ lead, stages }: { lead: Lead; stages: PipelineStage[] }) {
+  const { data: leads = [] } = useLeads();
+  const [openId, setOpenId] = useState(lead.id);
+  const shown = leads.find((l) => l.id === openId) ?? lead;
+  return <SideBody key={shown.id} lead={shown} stages={stages} onOpenLead={setOpenId} />;
+}
+
+function SideBody({ lead, stages, onOpenLead }: { lead: Lead; stages: PipelineStage[]; onOpenLead: (id: string) => void }) {
   const { requestMove, dialog } = useStageMove(stages);
   const stage = stages.find((s) => s.id === lead.stage_id);
 
@@ -157,6 +168,7 @@ function SideBody({ lead, stages }: { lead: Lead; stages: PipelineStage[] }) {
         </Link>
       </header>
       <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
+      <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
       <TagsSection lead={lead} />
       <DealSection lead={lead} stage={stage} />
       <FormAnswersSection lead={lead} />

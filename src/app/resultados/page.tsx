@@ -26,11 +26,11 @@ import {
   type PeriodKey,
 } from '@/lib/crm-metrics';
 import type { Lead } from '@/lib/crm-types';
-import { isFormCard } from '@/lib/form-leads';
+import { hasConversation } from '@/lib/person';
 import { cn, plural } from '@/lib/utils';
 
 function convLink(lead: Lead) {
-  if (isFormCard(lead.conversation_id)) return '/pipeline';
+  if (!hasConversation(lead.conversation_id)) return '/pipeline';
   return `/?conversation=${encodeURIComponent(`${lead.account_id}:${lead.conversation_id}`)}`;
 }
 
