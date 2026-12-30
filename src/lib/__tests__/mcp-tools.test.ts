@@ -132,6 +132,7 @@ function data(over: Partial<FakeDbData> = {}): FakeDbData {
       ],
     },
     rpc: {
+      lead_links: () => [],
       crm_goal_progress: () => ({
         won: 1,
         won_value: 6700,
@@ -311,6 +312,18 @@ describe('verLead', () => {
     });
     expect((out.notas as { texto: string; quem: string }[])[0]).toMatchObject({ texto: 'Prefere contato à tarde', quem: 'Ana Teste' });
     expect((out.historico as { o_que: string }[])[0].o_que).toBe('Etapa: início → Novo lead');
+  });
+
+  it('mostra os outros negócios da mesma pessoa e a conversa que está em um deles', async () => {
+    const d = data();
+    const one = d.tables.leads.find((l) => l.id === L1)!;
+    const deal = { ...one, id: '10000000-0000-4000-8000-0000000000d1', person_id: 'p1', conversation_id: 'deal:x', stage_id: S_CALL };
+    d.tables.leads = [{ ...one, person_id: 'p1' }, deal, { ...one, id: '10000000-0000-4000-8000-0000000000d2', person_id: 'p2' }];
+    d.rpc!.flow_robot_paused = () => null;
+    d.rpc!.lead_links = () => [{ lead_id: deal.id, account_id: 'conta-wa', conversation_id: 'c1', platform: 'whatsapp' }];
+    const out = (await verLead(ctx(member(), d), { id: deal.id })) as Record<string, unknown>;
+    expect(out.outros_negocios_da_pessoa).toMatchObject([{ id: L1, etapa: 'Novo lead', situacao: 'em andamento' }]);
+    expect(out.conversas).toEqual(['WhatsApp']);
   });
 
   it('id inválido é recusado antes de consultar o banco', async () => {

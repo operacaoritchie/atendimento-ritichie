@@ -16,6 +16,7 @@ import {
   type Goal,
   type GoalProgressData,
 } from '@/lib/goals';
+import { hasConversation } from '@/lib/person';
 import { describeRadar, radarState } from '@/lib/radar';
 
 /**
@@ -40,11 +41,12 @@ const PAGE = 1000;
 
 /** Colunas da lista. Sem o texto da última mensagem: o conteúdo da conversa só sai em `verLead`. */
 const LIST_COLUMNS =
-  'id, name, phone, username, platform, stage_id, owner_id, source, form_answers, deal_value, closed_reason, call_at, date_type_id, next_action, next_action_at, last_message_at, last_direction, team_called_at, stage_changed_at, created_at';
+  'id, person_id, name, phone, username, platform, stage_id, owner_id, source, form_answers, deal_value, closed_reason, call_at, date_type_id, next_action, next_action_at, last_message_at, last_direction, team_called_at, stage_changed_at, created_at';
 
 type ListLead = Pick<
   Lead,
   | 'id'
+  | 'person_id'
   | 'name'
   | 'phone'
   | 'username'
@@ -338,15 +340,16 @@ export interface LeadConversation {
   platform: string;
 }
 
-/** As conversas do lead: a do card e a do outro canal, quando a mesma pessoa fala pelos dois. */
+/** As conversas da pessoa do lead: a do card, a do outro canal e a que está em outro negócio dela. */
 export async function conversationsOf(
   db: SupabaseClient,
   lead: { id: string; platform: string; account_id: string | null; conversation_id: string | null },
 ): Promise<LeadConversation[]> {
-  const { data, error } = await db.from('lead_conversations').select('account_id, conversation_id, platform').eq('lead_id', lead.id);
+  const { data, error } = await db.rpc('lead_links');
   fail(error, 'as conversas do lead');
-  const own = lead.account_id && lead.conversation_id && !lead.conversation_id.startsWith('form:') ? [{ account_id: lead.account_id, conversation_id: lead.conversation_id, platform: lead.platform }] : [];
-  return [...new Map([...own, ...((data ?? []) as LeadConversation[])].map((c) => [`${c.account_id}:${c.conversation_id}`, c])).values()];
+  const links = ((data ?? []) as (LeadConversation & { lead_id: string })[]).filter((l) => l.lead_id === lead.id);
+  const own = lead.account_id && lead.conversation_id && hasConversation(lead.conversation_id) ? [{ account_id: lead.account_id, conversation_id: lead.conversation_id, platform: lead.platform }] : [];
+  return [...new Map([...own, ...links].map(({ account_id, conversation_id, platform }) => ({ account_id, conversation_id, platform })).map((c) => [`${c.account_id}:${c.conversation_id}`, c])).values()];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -364,8 +367,9 @@ export async function verLead(ctx: McpContext, args: { id: string }) {
   // Lead de outra pessoa ou de um canal bloqueado: o banco não devolve, e a resposta é a mesma de "não existe".
   if (!lead) throw new McpToolError('Lead não encontrado, ou você não tem acesso a ele.');
 
-  const [conversations, notes, events] = await Promise.all([
+  const [conversations, others, notes, events] = await Promise.all([
     conversationsOf(ctx.db, lead),
+    ctx.db.from('leads').select('id, stage_id').eq('person_id', lead.person_id).neq('id', id).order('created_at', { ascending: false }).limit(20),
     ctx.db.from('lead_notes').select('body, author_id, created_at').eq('lead_id', id).order('created_at', { ascending: false }).limit(10),
     ctx.db
       .from('lead_events')
@@ -374,6 +378,7 @@ export async function verLead(ctx: McpContext, args: { id: string }) {
       .order('created_at', { ascending: false })
       .limit(20),
   ]);
+  fail(others.error, 'os outros negócios');
   fail(notes.error, 'as notas');
   fail(events.error, 'o histórico');
 
@@ -406,6 +411,10 @@ export async function verLead(ctx: McpContext, args: { id: string }) {
     // Do formulário da Meta e das perguntas dos fluxos: as duas ficam no mesmo lugar do card.
     respostas: answers.length ? Object.fromEntries(answers) : null,
     conversas: conversations.map((c) => channelOf(c.platform)),
+    outros_negocios_da_pessoa: ((others.data ?? []) as { id: string; stage_id: string }[]).map((d) => {
+      const s = base.stageById.get(d.stage_id);
+      return compact({ id: d.id, pipeline: s ? base.pipelineById.get(s.pipeline_id)?.name : null, etapa: s?.name ?? null, situacao: s ? SITUATION[s.kind] : null });
+    }),
     robo_parado: robots.filter((r) => r !== null),
     notas: ((notes.data ?? []) as { body: string; author_id: string | null; created_at: string }[]).map((n) =>
       compact({ quando: formatDateTimePt(n.created_at), quem: person(n.author_id), texto: n.body }),

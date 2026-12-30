@@ -74,6 +74,7 @@ function data(
       message_ledger: [],
     },
     rpc: {
+      lead_links: () => [],
       create_pipeline: (args) => ({ id: 'p-novo', name: args.p_name, position: 3, is_default: false }),
       create_stage: (args) => ({ id: 's-nova', pipeline_id: args.p_pipeline, name: args.p_name, kind: args.p_kind, color: args.p_color }),
     },
@@ -382,6 +383,16 @@ describe('enviarMensagem', () => {
     await expect(enviarMensagem(ctx(member(), d), { id: L1, texto: 'Oi' })).rejects.toThrow(/não encontrado/);
     await expect(enviarMensagem(ctx(), { id: L_FORM, texto: 'Oi' })).rejects.toThrow(/só preencheu o formulário/);
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('segundo negócio da pessoa: a mensagem sai pela conversa dela, no mesmo canal', async () => {
+    const d = data({ rpc: { lead_links: () => [
+      { lead_id: L1, account_id: 'conta-ig', conversation_id: 'direct', platform: 'instagram' },
+      { lead_id: L1, account_id: 'conta-wa', conversation_id: 'conv-9', platform: 'whatsapp' },
+    ] } });
+    d.tables.leads[0] = { ...d.tables.leads[0], conversation_id: `deal:${L1}` };
+    expect(await enviarMensagem(ctx(member(), d), { id: L1, texto: 'Oi' })).toMatchObject({ enviada: true });
+    expect((upstream.mock.calls[0] as [string])[0]).toContain('/v1/inbox/conversations/conv-9/messages');
   });
 
   it('texto vazio ou longo demais não sai', async () => {

@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 /** Barra que aparece quando há contatos marcados: etiqueta e responsável de uma vez. */
 export function BulkBar({
   ids,
+  people,
   leads,
   canDelete,
   totalFiltered,
@@ -28,9 +29,12 @@ export function BulkBar({
   tags,
   team,
 }: {
+  /** Os negócios que recebem etiqueta e responsável. */
   ids: string[];
-  /** Os leads marcados (para o telefone entrar na lista de bloqueio ao excluir). */
-  leads: Pick<Lead, 'id' | 'phone'>[];
+  /** Quantos contatos estão marcados. */
+  people: number;
+  /** Todos os negócios dos contatos marcados: excluir o contato leva todos, e o telefone entra na lista de bloqueio. */
+  leads: Pick<Lead, 'id' | 'phone' | 'person_id'>[];
   /** Só o administrador exclui (o banco também exige). */
   canDelete: boolean;
   totalFiltered: number;
@@ -43,7 +47,7 @@ export function BulkBar({
   const del = useDeleteLeads();
   const { ask, dialog } = useConfirm();
   const busy = tag.isPending || owner.isPending || del.isPending;
-  const n = ids.length;
+  const n = people;
   const plural = n === 1 ? '1 contato' : `${n} contatos`;
 
   const applyTag = (t: Tag, on: boolean) =>
@@ -58,12 +62,12 @@ export function BulkBar({
     );
 
   async function remove() {
-    const withPhone = leads.filter((l) => l.phone).length;
-    const noPhone = leads.length - withPhone;
+    const noPhone = n - new Set(leads.filter((l) => l.phone).map((l) => l.person_id)).size;
     const ok = await ask({
       title: n === 1 ? 'Excluir 1 contato?' : `Excluir ${n} contatos?`,
       description:
-        'Apaga o lead com as notas, o histórico, as etiquetas e o registro de envios à Meta. Não dá para desfazer. ' +
+        (leads.length > n ? `Apaga os ${leads.length} negócios, com ` : 'Apaga o lead com ') +
+        'as notas, o histórico, as etiquetas e o registro de envios à Meta. Não dá para desfazer. ' +
         'O telefone vai para a lista de bloqueio, então a sincronização não cria o card de novo; a conversa continua na Zernio, só escondida aqui.' +
         (noPhone > 0 ? ` ${noPhone === 1 ? '1 contato não tem' : `${noPhone} contatos não têm`} telefone (Instagram) e não entra na lista de bloqueio.` : ''),
       confirmLabel: 'Excluir',

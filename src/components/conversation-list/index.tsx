@@ -205,14 +205,14 @@ export function ConversationListPane({
   const tagsByLead = useTagsByLead();
   const tagsByConversation = useMemo(() => {
     const map = new Map<string, Tag[]>();
-    for (const lead of leads ?? []) {
-      const tags = tagsByLead.get(lead.id);
-      if (tags) map.set(conversationKey({ id: lead.conversation_id, accountId: lead.account_id }), tags);
-    }
-    for (const link of leadLinks) {
-      const tags = tagsByLead.get(link.lead_id);
-      if (tags) map.set(conversationKey({ id: link.conversation_id, accountId: link.account_id }), tags);
-    }
+    // A pessoa pode ter mais de um negócio: a conversa mostra as etiquetas de todos, sem repetir.
+    const add = (key: string, tags: Tag[] | undefined) => {
+      if (!tags) return;
+      const have = map.get(key) ?? [];
+      map.set(key, [...have, ...tags.filter((t) => !have.some((h) => h.id === t.id))]);
+    };
+    for (const lead of leads ?? []) add(conversationKey({ id: lead.conversation_id, accountId: lead.account_id }), tagsByLead.get(lead.id));
+    for (const link of leadLinks) add(conversationKey({ id: link.conversation_id, accountId: link.account_id }), tagsByLead.get(link.lead_id));
     return map;
   }, [leads, leadLinks, tagsByLead]);
   // Conversas em que o robô chamou a equipe e ninguém respondeu, só de leads em andamento.

@@ -25,12 +25,13 @@ function fakeDb() {
       const chain = {
         select: () => chain,
         eq: () => chain,
-        limit: () => Promise.resolve({ data: table === 'lead_conversations' ? state.linkRows : state.leadRows }),
+        limit: () => Promise.resolve({ data: state.leadRows }),
         maybeSingle: () => Promise.resolve({ data: table === 'team_members' ? state.member : null }),
         then: (resolve: (v: unknown) => void) => resolve({ data: state.leadRows }),
       };
       return chain;
     },
+    rpc: async (name: string) => (name === 'lead_links' ? { data: state.linkRows } : { data: null }),
   };
 }
 
@@ -69,6 +70,7 @@ beforeEach(() => {
   state.loggedOut = false;
   state.member = { ...base };
   state.leadRows = [];
+  state.linkRows = [];
   state.accounts = [
     { _id: 'wa1', platform: 'whatsapp' },
     { _id: 'ig1', platform: 'instagram' },

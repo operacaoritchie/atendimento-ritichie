@@ -58,13 +58,18 @@ export async function guardConversation(
   if (conversationId && !seesAllLeads(member)) {
     // A regra de leads do banco já esconde os de outros responsáveis.
     const { data } = await db.from('leads').select('id').eq('conversation_id', conversationId).limit(1);
-    if (!data?.length) {
-      // Pode ser a segunda conversa do lead (Direct + WhatsApp): vale a mesma regra do banco.
-      const { data: link } = await db.from('lead_conversations').select('lead_id').eq('conversation_id', conversationId).limit(1);
-      if (!link?.length) return deny(403, 'Esta conversa pertence a outro responsável.');
+    // Pode ser outra conversa da mesma pessoa (Direct + WhatsApp, ou a do outro negócio): vale a mesma regra do banco.
+    if (!data?.length && !(await linkedConversations(db)).includes(conversationId)) {
+      return deny(403, 'Esta conversa pertence a outro responsável.');
     }
   }
   return null;
+}
+
+/** As outras conversas das pessoas que a pessoa logada atende. Falha na leitura não libera nada. */
+async function linkedConversations(db: Db): Promise<string[]> {
+  const { data } = await db.rpc('lead_links');
+  return ((data ?? []) as { conversation_id: string }[]).map((l) => l.conversation_id);
 }
 
 /** Só enviar (sem conversa específica): nova conversa, ligação, bloqueio. */
@@ -79,9 +84,9 @@ export async function visibleConversationIds(): Promise<Set<string> | null | Res
   if (seesAllLeads(access.member)) return null;
   const [own, links] = await Promise.all([
     access.db.from('leads').select('conversation_id').limit(5000),
-    access.db.from('lead_conversations').select('conversation_id').limit(5000),
+    linkedConversations(access.db),
   ]);
-  return new Set([...(own.data ?? []), ...(links.data ?? [])].map((r: { conversation_id: string }) => r.conversation_id));
+  return new Set([...(own.data ?? []).map((r: { conversation_id: string }) => r.conversation_id), ...links]);
 }
 
 /** Conta (accountId) que a chamada informa: na URL, no JSON ou no formulário. */

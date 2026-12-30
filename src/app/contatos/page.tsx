@@ -38,6 +38,7 @@ import { campaignOptions } from '@/lib/crm-filters';
 import { canViewResults, seesAllChannels } from '@/lib/crm-access';
 import { formatBRL } from '@/lib/crm-format';
 import type { Lead, PipelineStage, Tag } from '@/lib/crm-types';
+import { dealCounts, onePerPerson } from '@/lib/person';
 import { stageRanks } from '@/lib/pipelines';
 import { resolveDateType } from '@/lib/date-types';
 import { formatRelativeTime } from '@/lib/format';
@@ -90,6 +91,11 @@ function TagChips({ tags, max }: { tags: Tag[] | undefined; max: number }) {
   );
 }
 
+function MoreDeals({ n = 1 }: { n?: number }) {
+  if (n < 2) return null;
+  return <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">+{n - 1} {n === 2 ? 'negócio' : 'negócios'}</span>;
+}
+
 export default function ContactsPage() {
   const stages = useStages();
   const pipelines = usePipelines();
@@ -128,7 +134,8 @@ export default function ContactsPage() {
   const ownerNames = useMemo(() => ownerNameMap(team), [team]);
   const campaigns = useMemo(() => campaignOptions(leads.data ?? []), [leads.data]);
 
-  const filtered = useMemo(() => {
+  // Cada linha da tabela é uma pessoa; os filtros valem para os negócios dela.
+  const deals = useMemo(() => {
     const ctx = {
       tagsByLead,
       stagePosition: stageRanks(stageList, pipelineList),
@@ -138,12 +145,16 @@ export default function ContactsPage() {
     return sortContacts(matching, sort, ctx);
   }, [leads.data, filters, sort, tagsByLead, stageList, pipelineList, ownerNames]);
 
+  const filtered = useMemo(() => onePerPerson(deals), [deals]);
+  const dealsByPerson = useMemo(() => dealCounts(leads.data ?? []), [leads.data]);
+
   const paged = paginate(filtered, page, PAGE_SIZE);
   const openLead = leads.data?.find((l) => l.id === openId) ?? null;
 
   // Quem sumiu da lista (filtro novo, lead apagado) sai da seleção, para a ação em lote nunca pegar contato escondido.
-  const visibleIds = useMemo(() => new Set(filtered.map((l) => l.id)), [filtered]);
-  const selectedIds = useMemo(() => [...selected].filter((id) => visibleIds.has(id)), [selected, visibleIds]);
+  // A seleção é de pessoas: etiqueta e responsável vão para os negócios dela que estão no filtro.
+  const selectedPeople = useMemo(() => filtered.filter((l) => selected.has(l.person_id)), [filtered, selected]);
+  const selectedIds = useMemo(() => deals.filter((l) => selected.has(l.person_id)).map((l) => l.id), [deals, selected]);
 
   const changeFilters = (next: ContactFilters) => {
     setFilters(next);
@@ -161,7 +172,7 @@ export default function ContactsPage() {
         : { key, dir: key === 'name' || key === 'stage' || key === 'owner' ? 'asc' : 'desc' },
     );
 
-  const pageIds = paged.items.map((l) => l.id);
+  const pageIds = paged.items.map((l) => l.person_id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const toggleOne = (id: string) =>
     setSelected((prev) => {
@@ -213,15 +224,16 @@ export default function ContactsPage() {
         campaigns={campaigns}
         showChannel={!!me && seesAllChannels(me)}
         shown={filtered.length}
-        total={leads.data?.length ?? 0}
+        total={dealsByPerson.size}
       />
-      {selectedIds.length > 0 && (
+      {selectedPeople.length > 0 && (
         <BulkBar
           ids={selectedIds}
-          leads={filtered.filter((l) => selected.has(l.id))}
+          people={selectedPeople.length}
+          leads={(leads.data ?? []).filter((l) => selectedPeople.some((p) => p.person_id === l.person_id))}
           canDelete={me?.role === 'admin'}
           totalFiltered={filtered.length}
-          onSelectAllFiltered={() => setSelected(new Set(filtered.map((l) => l.id)))}
+          onSelectAllFiltered={() => setSelected(new Set(filtered.map((l) => l.person_id)))}
           onClear={() => setSelected(new Set())}
           tags={allTags}
           team={approvedTeam}
@@ -303,15 +315,15 @@ export default function ContactsPage() {
                     onClick={() => setOpenId(lead.id)}
                     className={cn(
                       'cursor-pointer border-b border-[var(--chat-border)] hover:bg-[var(--chat-hover)]',
-                      selected.has(lead.id) && 'bg-primary/5',
+                      selected.has(lead.person_id) && 'bg-primary/5',
                     )}
                   >
                     <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         aria-label={`Selecionar ${leadName(lead)}`}
-                        checked={selected.has(lead.id)}
-                        onChange={() => toggleOne(lead.id)}
+                        checked={selected.has(lead.person_id)}
+                        onChange={() => toggleOne(lead.person_id)}
                         className="size-4 accent-[var(--primary)]"
                       />
                     </td>
@@ -333,6 +345,7 @@ export default function ContactsPage() {
                     </td>
                     <td className="px-3 py-2">
                       <StageChip stage={stageById.get(lead.stage_id)} pipelineName={pipelineNameOf(lead.stage_id)} />
+                      <MoreDeals n={dealsByPerson.get(lead.person_id)} />
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{ownerOf(lead) ?? <span className="text-muted-foreground">—</span>}</td>
                     <td className="max-w-64 px-3 py-2">
@@ -358,12 +371,12 @@ export default function ContactsPage() {
             {/* Celular: um cartão por contato */}
             <ul className="divide-y divide-[var(--chat-border)] md:hidden">
               {paged.items.map((lead) => (
-                <li key={lead.id} className={cn('flex items-start gap-3 px-4 py-3', selected.has(lead.id) && 'bg-primary/5')}>
+                <li key={lead.id} className={cn('flex items-start gap-3 px-4 py-3', selected.has(lead.person_id) && 'bg-primary/5')}>
                   <input
                     type="checkbox"
                     aria-label={`Selecionar ${leadName(lead)}`}
-                    checked={selected.has(lead.id)}
-                    onChange={() => toggleOne(lead.id)}
+                    checked={selected.has(lead.person_id)}
+                    onChange={() => toggleOne(lead.person_id)}
                     className="mt-2.5 size-5 flex-none accent-[var(--primary)]"
                   />
                   <button type="button" onClick={() => setOpenId(lead.id)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
@@ -378,6 +391,7 @@ export default function ContactsPage() {
                       <span className="block text-xs text-muted-foreground">{leadContact(lead)}</span>
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <StageChip stage={stageById.get(lead.stage_id)} pipelineName={pipelineNameOf(lead.stage_id)} />
+                      <MoreDeals n={dealsByPerson.get(lead.person_id)} />
                         {ownerOf(lead) && <span className="text-xs text-muted-foreground">{ownerOf(lead)}</span>}
                       </span>
                       <TagChips tags={tagsByLead.get(lead.id)} max={3} />

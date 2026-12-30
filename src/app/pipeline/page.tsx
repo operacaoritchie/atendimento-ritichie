@@ -19,6 +19,7 @@ import { formatBRL } from '@/lib/crm-format';
 import { stageMetaSummary } from '@/lib/meta-capi';
 import { campaignOptions, EMPTY_FILTERS, leadMatches, type LeadFilters } from '@/lib/crm-filters';
 import type { Lead } from '@/lib/crm-types';
+import { dealCounts } from '@/lib/person';
 import { leadsInPipeline, stagesOfPipeline } from '@/lib/pipelines';
 import { radarCounts } from '@/lib/radar';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,7 @@ export default function PipelinePage() {
     }
     return map;
   }, [leads.data, allStages.data]);
+  const dealsByPerson = useMemo(() => dealCounts(leads.data ?? []), [leads.data]);
   const { data: team = [] } = useTeam();
   const { data: me } = useMe();
   const showMoney = !me || canViewResults(me);
@@ -210,6 +212,7 @@ export default function PipelinePage() {
                         stageKind={stage.kind}
                         ownerName={ownerName(lead.owner_id)}
                         tags={tagsByLead.get(lead.id)}
+                        deals={dealsByPerson.get(lead.person_id)}
                         dragging={draggingId === lead.id}
                         compact={compact}
                         canDrag={canMove(me)}

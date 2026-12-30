@@ -3,7 +3,7 @@
 import { BellRing } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useLeadConversations, useLeads, useUpdateLead } from '@/hooks/useCrm';
-import { leadOfConversation } from '@/lib/lead-conversations';
+import { dealsOfConversation } from '@/lib/lead-conversations';
 import { describeRadar, radarState } from '@/lib/radar';
 
 /** O robô chamou a equipe e ninguém respondeu. Some sozinho com a resposta; o botão é para quem resolveu por outro caminho. */
@@ -11,7 +11,8 @@ export function TeamCalled({ accountId, conversationId }: { accountId: string; c
   const leads = useLeads();
   const links = useLeadConversations();
   const update = useUpdateLead();
-  const lead = leadOfConversation(leads.data ?? [], links.data ?? [], accountId, conversationId);
+  // O robô marca o negócio atual, que pode não ser o que guarda a conversa.
+  const lead = dealsOfConversation(leads.data ?? [], links.data ?? [], accountId, conversationId).find((l) => l.team_called_at);
   const state = lead ? radarState(lead) : null;
   if (!lead || state?.kind !== 'called') return null;
   return (

@@ -2,7 +2,7 @@
 
 Guia para subir **GitHub + Supabase + Vercel + Zernio** em contas novas. Serve para uma pessoa ou para uma IA com acesso ao terminal. Leva o sistema vazio, pronto para usar.
 
-> Conferido em 30/12/2026: as 46 migrations rodaram em ordem num Postgres 16 vazio, com as partes próprias do Supabase simuladas, e resultaram nas mesmas 32 tabelas da produção. Os comandos de `supabase/setup/` também passaram, com `pg_cron` e `pg_net` simulados. O caminho completo em contas novas de verdade ainda não foi percorrido.
+> Conferido em 30/12/2026: as 47 migrations rodaram em ordem num Postgres 16 vazio, com as partes próprias do Supabase simuladas, e resultaram em 33 tabelas. Os comandos de `supabase/setup/` também passaram, com `pg_cron` e `pg_net` simulados. O caminho completo em contas novas de verdade ainda não foi percorrido.
 
 ## Regras para quem instala (pessoa ou IA)
 
@@ -48,7 +48,7 @@ npx supabase db push
 
 Sem terminal: abra o SQL Editor e rode cada arquivo de `supabase/migrations/`, um por vez, na ordem do nome. Com o conector do Supabase, uma IA pode usar `apply_migration` com cada arquivo.
 
-**Conferência:** `select count(*) from pg_tables where schemaname = 'public';` devolve 32.
+**Conferência:** `select count(*) from pg_tables where schemaname = 'public';` devolve 33.
 
 ## Passo 3. Segredos
 

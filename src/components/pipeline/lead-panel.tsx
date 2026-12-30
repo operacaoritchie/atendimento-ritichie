@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { FileText, MessageCircle } from 'lucide-react';
 import { FreeWindowSection } from '@/components/pipeline/free-window-badge';
@@ -13,6 +14,7 @@ import {
   StageOwnerFields,
 } from '@/components/pipeline/lead-sections';
 import { LeadAvatar } from '@/components/pipeline/lead-avatar';
+import { PersonSection } from '@/components/pipeline/person-section';
 import { StageBar } from '@/components/pipeline/stage-bar';
 import { stagesOfPipeline } from '@/lib/pipelines';
 import { TagsSection } from '@/components/pipeline/lead-tags';
@@ -25,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useLeadConversations } from '@/hooks/useCrm';
+import { useLeadConversations, useLeads } from '@/hooks/useCrm';
 import { useStageMove } from '@/hooks/useStageMove';
 import type { Lead, PipelineStage } from '@/lib/crm-types';
 import { isFormCard } from '@/lib/form-leads';
@@ -48,7 +50,7 @@ export function LeadPanel({
     <Dialog open={lead !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         {lead && (
-          <PanelBody
+          <PersonPanel
             key={lead.id}
             lead={lead}
             stages={stages}
@@ -60,14 +62,24 @@ export function LeadPanel({
   );
 }
 
+/** Dentro do mesmo painel dá para passar de um negócio da pessoa para o outro. */
+function PersonPanel({ lead, ...rest }: Omit<React.ComponentProps<typeof PanelBody>, 'onOpenLead'>) {
+  const { data: leads = [] } = useLeads();
+  const [openId, setOpenId] = useState(lead.id);
+  const shown = leads.find((l) => l.id === openId) ?? lead;
+  return <PanelBody key={shown.id} lead={shown} onOpenLead={setOpenId} {...rest} />;
+}
+
 function PanelBody({
   lead,
   stages,
   hideConversationLink,
+  onOpenLead,
 }: {
   lead: Lead;
   stages: PipelineStage[];
   hideConversationLink?: boolean;
+  onOpenLead: (id: string) => void;
 }) {
   const { requestMove, dialog } = useStageMove(stages);
   const stage = stages.find((s) => s.id === lead.stage_id);
@@ -97,6 +109,7 @@ function PanelBody({
           />
         )}
         <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
+        <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
 
         {formOnly && (
           <p className="flex items-start gap-2 rounded-lg border border-[var(--chat-border)] bg-muted/40 p-3 text-sm text-muted-foreground">

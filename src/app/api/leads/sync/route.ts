@@ -5,6 +5,7 @@ import { parseLeadForm } from '@/lib/lead-form';
 import type { LeadConversationLink } from '@/lib/lead-conversations';
 import { ctwaCapturedAt, phoneKey } from '@/lib/meta-capi';
 import { computeMessageStats } from '@/lib/message-stats';
+import { hasConversation } from '@/lib/person';
 import { canSeeChannel, seesAllLeads } from '@/lib/crm-access';
 import { getAccess } from '@/lib/server/access';
 import { importFormLeads, readBlocklist, type FormImportResult } from '@/lib/server/form-leads';
@@ -460,6 +461,8 @@ export async function POST(req: Request) {
       .not('conversation_id', 'like', 'form:%')
       .range(from, from + 999);
     for (const row of data ?? []) {
+      // Nem o segundo negócio da pessoa: a conversa é lida pelo primeiro.
+      if (!hasConversation(row.conversation_id)) continue;
       const synced = row.messages_synced_at ? new Date(row.messages_synced_at).getTime() : 0;
       const last = row.last_message_at ? new Date(row.last_message_at).getTime() : 0;
       if (!synced || synced < last) stale.push(row);

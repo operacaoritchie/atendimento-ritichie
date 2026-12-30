@@ -30,6 +30,7 @@ export interface FakeWrite {
 
 class Query {
   private filters: [string, unknown][] = [];
+  private excluded: [string, unknown][] = [];
   private from = 0;
   private to = Number.POSITIVE_INFINITY;
   private op: FakeWrite['op'] | null = null;
@@ -72,6 +73,10 @@ class Query {
     this.filters.push([column, value]);
     return this;
   }
+  neq(column: string, value: unknown) {
+    this.excluded.push([column, value]);
+    return this;
+  }
   order() {
     return this;
   }
@@ -86,7 +91,7 @@ class Query {
   }
 
   private matches(row: Row): boolean {
-    return this.filters.every(([c, v]) => row[c] === v);
+    return this.filters.every(([c, v]) => row[c] === v) && this.excluded.every(([c, v]) => row[c] !== v);
   }
 
   private run(): { data: Row[] | null; error: DbError | null } {
