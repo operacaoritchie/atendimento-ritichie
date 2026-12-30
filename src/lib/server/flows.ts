@@ -29,6 +29,8 @@ type Begin =
   | { status: 'ok'; person: FlowPerson; first: boolean; flows: FlowGraph[]; session: SessionRow | null };
 
 const BUSY_TRIES = 25;
+/** Esperas antes de repetir o começo quando o banco cancela por demora. */
+const TIMEOUT_WAITS_MS = [1_000, 3_000, 6_000];
 /** Quando o robô pediu para a pessoa escrever, no lugar do áudio ou da foto. */
 const MEDIA_AT = 'pediu_texto_em';
 const MAX_JUMPS = 5;
@@ -305,14 +307,25 @@ export async function linkBridge(db: SupabaseClient, token: string, event: FlowI
   if (error) console.error('flows: card do Instagram', error.message);
 }
 
+/**
+ * Prende a pessoa no banco. Quando o banco cancela por demora (57014), nada foi gravado: dá para repetir
+ * sem responder duas vezes. Sem isso, uma travada de segundos deixava a mensagem sem resposta do robô.
+ */
+async function callBegin(db: SupabaseClient, token: string, event: FlowInbound): Promise<Begin> {
+  for (let i = 0; ; i++) {
+    const { data, error } = await db.rpc('flow_begin', { p_token: token, p_event: event });
+    if (!error) return data as Begin;
+    if (error.code !== '57014' || i >= TIMEOUT_WAITS_MS.length) throw new Error(`flow_begin: ${error.message}`);
+    await wait(TIMEOUT_WAITS_MS[i]);
+  }
+}
+
 /** Uma mensagem ou um comentário que chegou. Devolve o que fez, para o registro. */
 export async function handleInbound(db: SupabaseClient, token: string, event: FlowInbound): Promise<string> {
   let begin: Begin = { status: 'busy' };
   for (let i = 0; begin.status === 'busy' && i < BUSY_TRIES; i++) {
     if (i) await wait(1000);
-    const { data, error } = await db.rpc('flow_begin', { p_token: token, p_event: event });
-    if (error) throw new Error(`flow_begin: ${error.message}`);
-    begin = data as Begin;
+    begin = await callBegin(db, token, event);
   }
   if (begin.status !== 'ok') return begin.status;
   const { person, first, flows, session } = begin;
@@ -472,9 +485,7 @@ export async function startFlow(db: SupabaseClient, token: string, event: FlowIn
   for (let i = 0; begin.status === 'busy' && i < BUSY_TRIES; i++) {
     if (i) await wait(1000);
     // Sem código de aviso: a mensagem já passou pelo robô quando chegou, e isto não é ela de novo.
-    const { data, error } = await db.rpc('flow_begin', { p_token: token, p_event: { ...event, eventId: null } });
-    if (error) throw new Error(`flow_begin: ${error.message}`);
-    begin = data as Begin;
+    begin = await callBegin(db, token, { ...event, eventId: null });
   }
   if (begin.status !== 'ok') return { status: begin.status === 'busy' ? 'busy' : 'not_live' };
   const { person, flows, session } = begin;

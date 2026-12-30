@@ -121,7 +121,7 @@ Limites conhecidos:
 
 ## Testes e CI
 
-- `npm test` roda o vitest (1.153 testes em 82 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
+- `npm test` roda o vitest (1.156 testes em 82 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
 - **Testes de permissão:**
   - `server-access.test.ts`: as guardas (login, aprovação, enviar, canal, só os próprios leads).
   - `middleware.test.ts`: o que fica aberto, o que responde 401 e 403, e a aprovação guardada por 15 s.
@@ -138,7 +138,7 @@ O passo a passo, com conferência em cada etapa, está em [`instalar-do-zero.md`
 
 - **Servidor e banco ficam em São Paulo** (`gru1` em `vercel.json` e `sa-east-1` no Supabase). A distância é paga em cada ida ao banco: se um mudar de lugar, o outro muda junto.
 - **O relógio dos fluxos** roda a cada minuto dentro do banco, mas só chama o servidor quando há alguém com a espera vencida.
-- **O plano do Supabase define o tamanho do servidor do banco.** No menor, consultas simples podem travar por segundos em horário de uso intenso. Como `anon` tem limite de 3 segundos, uma travada dessas cancela o `flow_begin`.
+- **O plano do Supabase define o tamanho do servidor do banco.** No menor, consultas simples podem travar por segundos em horário de uso intenso. Como `anon` tem limite de 3 segundos, uma travada dessas cancela o `flow_begin`. O servidor tenta de novo até três vezes (`callBegin`, em `src/lib/server/flows.ts`): cancelado pelo banco, nada foi gravado, então não há resposta em dobro.
 
 ## Limites gerais
 

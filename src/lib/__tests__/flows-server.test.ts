@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const zernioFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/zernio', () => ({ zernioFetch }));
@@ -53,6 +53,41 @@ beforeEach(() => {
   pushToTeam.mockResolvedValue({ sent: 1, removed: 0, failed: 0 });
   zernioFetch.mockReset();
   zernioFetch.mockImplementation(async () => Response.json({ success: true }));
+});
+
+describe('banco travado no começo', () => {
+  const failing = (errors: object[]) => {
+    const d = db([ok()]);
+    const rpc = (d.client as unknown as { rpc: ReturnType<typeof vi.fn> }).rpc;
+    const real = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args: Record<string, unknown>) =>
+      name === 'flow_begin' && errors.length ? { data: null, error: errors.shift() } : real(name, args));
+    return { ...d, begins: () => rpc.mock.calls.filter(([name]) => name === 'flow_begin').length };
+  };
+  const timeout = () => ({ code: '57014', message: 'canceling statement due to statement timeout' });
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('tenta de novo e a pessoa recebe a resposta uma vez só', async () => {
+    const d = failing([timeout(), timeout()]);
+    const run = handleInbound(d.client, 'tk', event());
+    await vi.runAllTimersAsync();
+    expect(await run).toBe('started');
+    expect(d.begins()).toBe(3);
+    expect(sent()).toHaveLength(1);
+  });
+  it('desiste depois de três novas tentativas', async () => {
+    const d = failing(Array.from({ length: 9 }, timeout));
+    const run = handleInbound(d.client, 'tk', event()).catch((e: Error) => e.message);
+    await vi.runAllTimersAsync();
+    expect(await run).toMatch(/statement timeout/);
+    expect(d.begins()).toBe(4);
+  });
+  it('outro erro não é repetido', async () => {
+    const d = failing([{ code: '42501', message: 'unauthorized' }]);
+    await expect(handleInbound(d.client, 'tk', event())).rejects.toThrow('unauthorized');
+    expect(d.begins()).toBe(1);
+  });
 });
 
 describe('mensagem que chega', () => {
