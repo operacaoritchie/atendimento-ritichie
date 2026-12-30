@@ -14,6 +14,7 @@ import {
   StageOwnerFields,
 } from '@/components/pipeline/lead-sections';
 import { LeadAvatar } from '@/components/pipeline/lead-avatar';
+import { PhoneSection } from '@/components/pipeline/phone-section';
 import { PersonSection } from '@/components/pipeline/person-section';
 import { StageBar } from '@/components/pipeline/stage-bar';
 import { stagesOfPipeline } from '@/lib/pipelines';
@@ -109,6 +110,7 @@ function PanelBody({
           />
         )}
         <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
+        <PhoneSection lead={lead} conversations={conversations} />
         <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
 
         {formOnly && (

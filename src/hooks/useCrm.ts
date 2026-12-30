@@ -736,6 +736,28 @@ async function inChunks(
   return { error: null };
 }
 
+/** Telefone que a equipe pegou no Direct. Vale para os negócios da pessoa; o do WhatsApp vem da conversa e não muda. */
+export function useSavePhone() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { personId: string; phone: string | null }) => {
+      const { data, error } = await createClient()
+        .from('leads')
+        .update({ phone: v.phone })
+        .eq('person_id', v.personId)
+        .eq('platform', 'instagram')
+        .select('id');
+      fail(error);
+      if (!data?.length) throw new Error('Você não tem acesso a este lead.');
+    },
+    onSuccess: async (_d, v) => {
+      await queryClient.invalidateQueries({ queryKey: crmKeys.leads });
+      toast.success(v.phone ? 'Telefone salvo' : 'Telefone removido');
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar o telefone'),
+  });
+}
+
 /** Abre outro negócio para a pessoa deste lead, em um funil onde ela ainda não tem um aberto. Devolve o id. */
 export function useNewDeal() {
   const queryClient = useQueryClient();

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { KanbanSquare, RefreshCw, UserPlus, UserRound } from 'lucide-react';
 import { LeadPanel } from '@/components/pipeline/lead-panel';
+import { PhoneSection } from '@/components/pipeline/phone-section';
 import { PersonSection } from '@/components/pipeline/person-section';
 import {
   DealSection,
@@ -20,7 +21,7 @@ import { useLeadConversations, useLeads, useLeadSync, useSendToPipeline, useStag
 import { useStageMove } from '@/hooks/useStageMove';
 import type { Lead, PipelineStage } from '@/lib/crm-types';
 import { leadContact } from '@/lib/instagram-lead';
-import { leadOfConversation } from '@/lib/lead-conversations';
+import { conversationsOfLead, leadOfConversation } from '@/lib/lead-conversations';
 import type { Conversation, Selection } from '@/lib/types';
 
 function useConversationLead(selected: Selection | null) {
@@ -150,6 +151,7 @@ function PersonSide({ lead, stages }: { lead: Lead; stages: PipelineStage[] }) {
 
 function SideBody({ lead, stages, onOpenLead }: { lead: Lead; stages: PipelineStage[]; onOpenLead: (id: string) => void }) {
   const { requestMove, dialog } = useStageMove(stages);
+  const links = useLeadConversations();
   const stage = stages.find((s) => s.id === lead.stage_id);
 
   return (
@@ -168,6 +170,7 @@ function SideBody({ lead, stages, onOpenLead }: { lead: Lead; stages: PipelineSt
         </Link>
       </header>
       <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
+      <PhoneSection lead={lead} conversations={conversationsOfLead(lead, links.data ?? [])} />
       <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
       <TagsSection lead={lead} />
       <DealSection lead={lead} stage={stage} />
