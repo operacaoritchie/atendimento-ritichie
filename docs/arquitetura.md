@@ -1,6 +1,6 @@
 # Zerncrm: arquitetura, banco, segurança e instalação
 
-Atualizado em 26/12/2026. Descreve o que está em `main`. Para o que o sistema faz do ponto de vista de quem usa, veja [`funcionalidades.md`](funcionalidades.md).
+Atualizado em 30/12/2026. Descreve o que está em `main`. Para o que o sistema faz do ponto de vista de quem usa, veja [`funcionalidades.md`](funcionalidades.md).
 
 ## Visão geral
 
@@ -56,7 +56,7 @@ A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que 
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 41 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 46 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
@@ -121,7 +121,7 @@ Limites conhecidos:
 
 ## Testes e CI
 
-- `npm test` roda o vitest (978 testes em 67 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
+- `npm test` roda o vitest (1.153 testes em 82 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
 - **Testes de permissão:**
   - `server-access.test.ts`: as guardas (login, aprovação, enviar, canal, só os próprios leads).
   - `middleware.test.ts`: o que fica aberto, o que responde 401 e 403, e a aprovação guardada por 15 s.
@@ -132,18 +132,13 @@ Limites conhecidos:
 
 ## Instalar do zero
 
-1. **Zernio:** conecte o WhatsApp (e o Instagram) e gere uma chave com Mensagens, Contatos e Contas; inclua **Ads** se for usar as conversões da Meta.
-2. **Supabase:** rode os arquivos de `supabase/migrations/` em ordem. Depois ajuste o que vem com valores de exemplo:
-   - Em `meta_settings`, troque `profile_id`, `account_id`, `destination_id` e `whatsapp_dataset_id` pelos ids da sua conta na Zernio e dos seus conjuntos de dados da Meta. As migrations `meta_conversions` e `whatsapp_ctwa` gravam os ids do projeto original como padrão.
-   - Uma alteração de segurança foi aplicada direto no projeto original e não tem arquivo: tirar de `authenticated` a permissão de executar as três funções `push_webhook_*` (`revoke execute on function ... from authenticated`). Aplique também.
-3. **Variáveis de ambiente:** veja a tabela do [`README.md`](../README.md).
-4. **Primeira conta:** crie o usuário pelo painel do Supabase (Authentication) ou pelo cadastro da API e entre no app. A primeira conta vira administradora; as seguintes são criadas por ela em **Equipe**. Depois, desligue o cadastro aberto no Supabase.
-5. **Push (opcional):**
-   - Gere o par VAPID com `npx web-push generate-vapid-keys` e preencha as três variáveis `VAPID_*`.
-   - Escolha um valor para `PUSH_WEBHOOK_TOKEN` e grave o hash SHA-256 dele (em hexadecimal) na única linha de `private.push_webhook_secret`.
-   - Registre na Zernio um webhook para o evento de mensagem recebida, apontando para `https://SEU-DOMINIO/api/webhooks/zernio`, e coloque o segredo dele em `ZERNIO_WEBHOOK_SECRET`.
-6. **Fluxos (opcional):** usa o passo 5. No webhook da Zernio, marque também o evento de comentário recebido. Para os blocos com espera, guarde um segredo aleatório no Vault do Supabase com o nome `flows_tick_secret` e agende (`pg_cron` + `pg_net`) um `POST` por minuto para `/api/webhooks/flows-tick`, com o cabeçalho `Authorization: Bearer <segredo>` lido do Vault.
-7. **Deploy:** qualquer hospedagem de Next.js serve. Na Vercel, cada push em `main` vira deploy. Depois de trocar uma variável, faça um deploy novo a partir do Git.
+O passo a passo, com conferência em cada etapa, está em [`instalar-do-zero.md`](instalar-do-zero.md). Os comandos do banco ficam em `supabase/setup/`.
+
+## Região e desempenho
+
+- **Servidor e banco ficam em São Paulo** (`gru1` em `vercel.json` e `sa-east-1` no Supabase). A distância é paga em cada ida ao banco: se um mudar de lugar, o outro muda junto.
+- **O relógio dos fluxos** roda a cada minuto dentro do banco, mas só chama o servidor quando há alguém com a espera vencida.
+- **O plano do Supabase define o tamanho do servidor do banco.** No menor, consultas simples podem travar por segundos em horário de uso intenso. Como `anon` tem limite de 3 segundos, uma travada dessas cancela o `flow_begin`.
 
 ## Limites gerais
 

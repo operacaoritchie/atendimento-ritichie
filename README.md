@@ -29,8 +29,12 @@ Como as peças se encaixam, banco, permissões, segurança e limites: [`docs/arq
 
 ## Como rodar
 
+**Vai subir em outra conta (GitHub, Supabase, Vercel)?** Siga [`docs/instalar-do-zero.md`](docs/instalar-do-zero.md), com conferência a cada passo. Agentes de IA começam por [`AGENTS.md`](AGENTS.md).
+
+Para rodar no computador:
+
 1. **Zernio:** crie uma conta em [zernio.com](https://zernio.com), conecte o WhatsApp (e o Instagram, se quiser) e gere uma chave de API. Para as conversões da Meta, a chave precisa do grupo **Ads**.
-2. **Supabase:** crie um projeto e rode, em ordem, todos os arquivos de [`supabase/migrations/`](supabase/migrations/) (SQL Editor ou `supabase db push`). Leia antes a seção "Instalar do zero" de [`docs/arquitetura.md`](docs/arquitetura.md): duas migrations trazem ids de exemplo que você deve trocar pelos seus.
+2. **Supabase:** crie um projeto e rode, em ordem, todos os arquivos de [`supabase/migrations/`](supabase/migrations/) (SQL Editor ou `supabase db push`). Depois, preencha e rode [`supabase/setup/pos-instalacao.sql`](supabase/setup/pos-instalacao.sql), que também apaga os ids da instalação original gravados por duas migrations.
 3. **Variáveis:** copie `.env.example` para `.env.local` e preencha.
 
 ```bash
@@ -49,8 +53,8 @@ npm run dev        # http://localhost:4100
 | `NEXT_PUBLIC_SUPABASE_URL` | Endereço do projeto Supabase | Sim |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave pública do Supabase (pode ir ao navegador) | Sim |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Notificações push | Só para push |
-| `ZERNIO_WEBHOOK_SECRET` | Confere a assinatura do webhook da Zernio | Só para push |
-| `PUSH_WEBHOOK_TOKEN` | Segredo que o servidor apresenta ao banco (notificações e criação de leads quando a mensagem chega) | Para push e leads no servidor |
+| `ZERNIO_WEBHOOK_SECRET` | Confere a assinatura do webhook da Zernio | Para push, leads no servidor e fluxos |
+| `PUSH_WEBHOOK_TOKEN` | Segredo que o servidor apresenta ao banco (notificações, criação de leads quando a mensagem chega e fluxos) | Para push, leads no servidor e fluxos |
 | `ZERNIO_API_URL` | Outro endereço da API (padrão `https://zernio.com/api`) | Não |
 
 Nunca coloque valores reais dessas variáveis no repositório.
