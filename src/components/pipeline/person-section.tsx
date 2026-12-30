@@ -1,6 +1,7 @@
 'use client';
 
-import { ChevronRight, Merge, Plus } from 'lucide-react';
+import { ChevronRight, Merge, Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useConfirm } from '@/components/confirm-dialog';
 import { Section } from '@/components/pipeline/lead-sections';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useLeads, useMe, useMergePeople, useNewDeal, usePipelines } from '@/hooks/useCrm';
+import { useDeleteLeads, useLeads, useMe, useMergePeople, useNewDeal, usePipelines } from '@/hooks/useCrm';
 import { canMove, canViewResults } from '@/lib/crm-access';
 import { formatBRL } from '@/lib/crm-format';
 import type { Lead, PipelineStage } from '@/lib/crm-types';
@@ -33,6 +34,7 @@ export function PersonSection({
   const { data: me } = useMe();
   const newDeal = useNewDeal();
   const merge = useMergePeople();
+  const del = useDeleteLeads();
   const { ask, dialog } = useConfirm();
 
   const place = (l: Lead) => {
@@ -59,6 +61,26 @@ export function PersonSection({
     });
     if (!ok) return;
     merge.mutate({ keepId: keep.id, otherId: gone.id }, { onSuccess: () => onOpenLead(keep.id) });
+  }
+
+  /** Só este negócio sai. O banco passa as conversas para o outro, e o telefone não é bloqueado. */
+  async function remove() {
+    const next = otherDeals(lead, leads)[0];
+    const ok = await ask({
+      title: `Excluir o negócio em ${place(lead)}?`,
+      description:
+        'Apaga só este negócio, com o valor, as notas, as etiquetas e o histórico dele. Não dá para desfazer. ' +
+        `${leadName(lead)} continua em ${place(next)}, com as conversas.`,
+      confirmLabel: 'Excluir negócio',
+      destructive: true,
+    });
+    if (!ok) return;
+    del.mutate([lead], {
+      onSuccess: () => {
+        toast.success('Negócio excluído');
+        onOpenLead(next.id);
+      },
+    });
   }
 
   return (
@@ -117,26 +139,40 @@ export function PersonSection({
         </ul>
       )}
 
-      {starts.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" disabled={newDeal.isPending}>
-              <Plus /> Novo negócio em outro funil
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Abrir em</DropdownMenuLabel>
-            {starts.map((s) => (
-              <DropdownMenuItem
-                key={s.id}
-                onSelect={() => newDeal.mutate({ leadId: lead.id, stageId: s.id }, { onSuccess: onOpenLead })}
-              >
-                {pipelines.find((p) => p.id === s.pipeline_id)?.name} · {s.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {starts.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" disabled={newDeal.isPending}>
+                <Plus /> Novo negócio em outro funil
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+              <DropdownMenuLabel className="text-xs text-muted-foreground">Abrir em</DropdownMenuLabel>
+              {starts.map((s) => (
+                <DropdownMenuItem
+                  key={s.id}
+                  onSelect={() => newDeal.mutate({ leadId: lead.id, stageId: s.id }, { onSuccess: onOpenLead })}
+                >
+                  {pipelines.find((p) => p.id === s.pipeline_id)?.name} · {s.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {/* O banco só deixa administrador excluir. */}
+        {others.length > 0 && me?.role === 'admin' && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive hover:text-destructive"
+            disabled={del.isPending}
+            onClick={() => void remove()}
+          >
+            <Trash2 /> Excluir este negócio
+          </Button>
+        )}
+      </div>
       {dialog}
     </Section>
   );
