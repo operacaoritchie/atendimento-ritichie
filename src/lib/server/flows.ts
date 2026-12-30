@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { withCountry } from '@/lib/phone';
 import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/lib/flows/match';
@@ -110,10 +111,6 @@ export function sendBody(person: Pick<FlowPerson, 'platform' | 'accountId'>, m: 
     ...(quickReplies?.length ? { quickReplies } : {}),
   };
 }
-
-/** Telefone digitado no Brasil: o CRM guarda com +55. O que já veio com + fica como está. */
-export const withCountry = (phone: string): string =>
-  phone.startsWith('+') ? phone : phone.length <= 11 ? `+55${phone}` : `+${phone}`;
 
 const NOT_SENT: Record<string, string> = {
   opted_out: 'A pessoa pediu para não receber mensagens.',

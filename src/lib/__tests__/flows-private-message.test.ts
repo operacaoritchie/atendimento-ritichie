@@ -9,7 +9,8 @@ import { answersOf } from '@/lib/flows/run';
 import { simSay, simWait, startSim } from '@/lib/flows/simulate';
 import type { FlowEdge, FlowGraph, FlowNode, FlowNodeData, FlowPerson, NodeType } from '@/lib/flows/types';
 import { validateFlow } from '@/lib/flows/validate';
-import { handleInbound, runDue, withCountry } from '@/lib/server/flows';
+import { handleInbound, runDue } from '@/lib/server/flows';
+import { withCountry } from '@/lib/phone';
 
 const F = '00000000-0000-4000-8000-000000000001';
 const n = (id: string, type: NodeType, data: FlowNodeData = {}): FlowNode => ({ id, type, position: { x: 0, y: 0 }, data });

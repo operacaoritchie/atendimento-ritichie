@@ -1,3 +1,4 @@
+import { readPhone } from '@/lib/phone';
 import type { FieldType } from './types';
 
 /** Minúsculas e sem acento: "Preço" e "preco" são a mesma palavra-chave. */
@@ -26,7 +27,7 @@ export function parseField(type: FieldType | undefined, raw: string): string | n
   const digits = v.replace(/\D/g, '');
   switch (type) {
     case 'phone':
-      return /^\+?[\d\s().-]+$/.test(v) && digits.length >= 10 && digits.length <= 13 ? digits : null;
+      return readPhone(v);
     case 'cpf':
       return /^[\d\s.-]+$/.test(v) && isCpf(digits) ? digits : null;
     case 'email':
