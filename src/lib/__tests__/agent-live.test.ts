@@ -286,7 +286,7 @@ describe('foto e PDF', () => {
       hears('Oi', 'Quanto custa?');
       const x = db({ session: session('ia') });
       await handleInbound(x.db, 'tk', audio());
-      expect(asked().lines.at(-1)!.text).toBe('[áudio] Oi [áudio] Quanto custa?');
+      expect(asked().lines.at(-1)!.text).toBe('[áudio] Oi\n[áudio] Quanto custa?');
       expect(await handleInbound(db({ session: session('ia', x.result().session.vars) }).db, 'tk', audio('b', { at: '2026-12-31T12:00:12.000Z' }))).toBe('still_waiting');
       expect(gateway).toHaveBeenCalledTimes(2);
       expect(m.askAgent).toHaveBeenCalledTimes(1);
@@ -327,7 +327,7 @@ describe('foto e PDF', () => {
       refuses(402);
       await handleInbound(db({ session: session('ia') }).db, 'tk', audio());
       expect(asked().files).toHaveLength(1);
-      expect(asked().lines.at(-1)!.text).toBe('[mandou uma foto] [áudio que não deu para ouvir]');
+      expect(asked().lines.at(-1)!.text).toBe('[áudio que não deu para ouvir]\n[mandou uma foto]');
     });
     it('mais de 3 minutos: a equipe assume, sem pagar a transcrição', async () => {
       for (const file of [ogg(181), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(3 * 1024 * 1024)])]) {

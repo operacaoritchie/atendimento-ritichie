@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentLine, AgentReply, AgentTurn } from '@/lib/agent/types';
-import type { FlowGraph, FlowInbound, FlowPerson } from '@/lib/flows/types';
+import type { FlowGraph, FlowPerson } from '@/lib/flows/types';
 import type { PushPayload } from '@/lib/push';
+import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { askAgent, hasAgentKey } from '@/lib/server/agent';
-import { readFiles, type ReadFiles } from '@/lib/server/agent-files';
+import { onlyTyped, readFiles, type ReadFiles, type Said } from '@/lib/server/agent-files';
 import { pushToTeam } from '@/lib/server/push-team';
 
 /**
@@ -67,29 +68,58 @@ async function record(db: SupabaseClient, token: string, person: FlowPerson, flo
   return true;
 }
 
-/** Lê os arquivos da pessoa, se o agente puder falar com ela. O áudio tem linha própria no registro, só com a duração e o custo. */
-export async function readForAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, event: Pick<FlowInbound, 'files' | 'at' | 'text'>, readUntil: string | undefined): Promise<ReadFiles> {
+/** Lê o que a pessoa mandou, se o agente puder falar com ela. O áudio tem linha própria no registro, só com a duração e o custo. */
+export async function readForAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, messages: Said[]): Promise<ReadFiles> {
+  if (!messages.some((m) => m.files.length)) return onlyTyped(messages);
   const may = await mayReply(db, token, person);
-  if (may !== 'ok') return { files: [], text: '', said: event.text, until: event.at, audio: null, error: CLOSED[may] ?? CLOSED.off };
-  const read = await readFiles(person, event, readUntil);
+  if (may !== 'ok') return { ...onlyTyped(messages), error: CLOSED[may] ?? CLOSED.off };
+  const read = await readFiles(messages);
   if (!read.audio && !read.unheard) return read;
   const seconds = Math.round(read.audio?.seconds ?? 0);
   const row = { action: read.unheard ? 'falha' : 'audio', reply: read.unheard || !seconds ? null : `Áudio de ${seconds} ${seconds === 1 ? 'segundo' : 'segundos'}.`, error: read.unheard ?? null, usd: read.audio?.usd ?? 0 };
   return (await record(db, token, person, flowId, row)) ? read : { ...read, error: 'Não foi possível registrar o áudio.' };
 }
 
+/** O que a pessoa escreveu enquanto a IA pensava. */
+export interface AgentHears {
+  read?: ReadFiles;
+  /** Até quando a IA pode pensar, para as mensagens ainda saírem com a pessoa presa. */
+  until?: number;
+  /** Lê o que chegou depois, para refazer a resposta que ainda não saiu. Lança `PersonLeft` quando ela pediu para sair. */
+  more?: () => Promise<string | null>;
+}
+
 /** Uma resposta do agente, com registro e custo. Lança com o motivo quando não há resposta: o fluxo passa para a equipe. */
-export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[], read?: Pick<ReadFiles, 'files' | 'error'>): Promise<AgentReply> {
+export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[], hears: AgentHears = {}): Promise<AgentReply> {
   const may = await mayReply(db, token, person);
   if (may !== 'ok') throw new Error(CLOSED[may] ?? CLOSED.off);
   if (!hasAgentKey()) throw new Error('Falta cadastrar a chave da IA no servidor.');
   if (!turn.base.trim()) throw new Error('A base aprovada do agente está vazia.');
-  // Arquivo que não abre também entra no registro, sem custo: é por lá que se vê o motivo.
-  const { reply, error, usd } = read?.error
-    ? { reply: null, error: read.error, usd: 0 }
-    : await askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: read?.files });
-  // Sem registro o gasto não seria contado: a resposta não sai.
-  if (!(await record(db, token, person, flowId, logRow(reply, error, usd)))) throw new Error('Não foi possível registrar a resposta do agente.');
+  const ask = async () =>
+    // Arquivo que não abre também entra no registro, sem custo: é por lá que se vê o motivo.
+    hears.read?.error
+      ? { reply: null, error: hears.read.error, usd: 0 }
+      : askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: hears.read?.files, ...(hears.until ? { ms: hears.until - Date.now() } : {}) });
+  const log = async (row: ReturnType<typeof logRow>) => {
+    // Sem registro o gasto não seria contado: a resposta não sai.
+    if (!(await record(db, token, person, flowId, row))) throw new Error('Não foi possível registrar a resposta do agente.');
+  };
+  let { reply, error, usd } = await ask();
+  // A resposta que não vai sair também custou.
+  const drop = () => log({ action: 'juntou', reply: null, error: null, usd });
+  const later = reply && (await hears.more?.().catch(async (err: unknown) => {
+    await drop().catch(() => {});
+    throw err;
+  }));
+  if (later) {
+    await drop();
+    lines.push({ from: 'person', text: later });
+    // Urgência e pedido de pessoa continuam sem passar pela IA.
+    const exit = isUrgent(later) ? 'urgencia' : wantsPerson(later) ? 'equipe' : null;
+    if (exit) return { exit, texts: [], buttons: [], notes: turn.known };
+    ({ reply, error, usd } = await ask());
+  }
+  await log(logRow(reply, error, usd));
   if (!reply) throw new Error(error ?? 'A IA não respondeu agora.');
   return reply;
 }

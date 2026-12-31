@@ -25,7 +25,7 @@ const card = 'rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surfa
 const warn = 'mt-3 rounded-lg bg-[var(--chat-warning-bg)] px-3 py-2 text-[13px] text-[var(--chat-warning-fg)]';
 const failed = (err: unknown) => void toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.');
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const did = (action: string) => (action === 'responder' ? 'Respondeu' : action === 'audio' ? 'Ouviu um áudio' : action === 'falha' ? 'Falhou' : (AGENT_EXITS.find((x) => x.id === action)?.label ?? action));
+const did = (action: string) => (action === 'responder' ? 'Respondeu' : action === 'audio' ? 'Ouviu um áudio' : action === 'juntou' ? 'Refez: a pessoa escreveu mais' : action === 'falha' ? 'Falhou' : (AGENT_EXITS.find((x) => x.id === action)?.label ?? action));
 
 function Power({ s, ready }: { s: AgentStatus; ready: boolean }) {
   const save = useSaveAgent();

@@ -6,14 +6,15 @@ import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/li
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { AGENT_MEDIA_REPLY, AUDIO_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
-import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, renewAgent, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
+import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, PersonLeft, renewAgent, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import { durationMs, TIMEOUT, type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import { supportsTyping } from '@/lib/capabilities';
 import { teamCallPayload } from '@/lib/push';
-import type { ReadFiles } from '@/lib/server/agent-files';
+import { onlyTyped, type ReadFiles } from '@/lib/server/agent-files';
+import { askedToStop, openEar, READ, readUpTo } from '@/lib/server/agent-listen';
 import { pickUp, readConversation, type LastSession } from '@/lib/server/agent-return';
-import { liveAgent, mayReply, openFlows, readForAgent, readTalk, restartTest, TALK, usesAgent, writeTalk } from '@/lib/server/agent-live';
+import { liveAgent, mayReply, openFlows, readForAgent, readTalk, restartTest, TALK, usesAgent, writeTalk, type AgentHears } from '@/lib/server/agent-live';
 import { pushToTeam } from '@/lib/server/push-team';
 import { zernioFetch } from '@/lib/server/zernio';
 import { buildCtaUrlBody, buildListBody } from '@/lib/whatsapp/interactive';
@@ -37,12 +38,14 @@ type Begin =
 
 /** Quem escreve enquanto o agente ainda digita espera a vez dele, que pode levar mais de meio minuto. */
 const BUSY_TRIES = 45;
+/** A mensagem que chegou não pode se perder: espera o banco soltar a pessoa, o que leva no máximo 90 segundos. */
+const INBOUND_TRIES = 95;
+/** As mensagens do agente precisam deste tempo para sair, com as pausas, antes de o banco soltar a pessoa. */
+const AGENT_UNTIL_MS = 90_000 - 22_000;
 /** Esperas antes de repetir o começo quando o banco cancela por demora. */
 const TIMEOUT_WAITS_MS = [1_000, 3_000, 6_000];
 /** Quando o robô pediu para a pessoa escrever, no lugar do áudio ou da foto. */
 const MEDIA_AT = 'pediu_texto_em';
-/** Até que hora o agente já leu as fotos, os documentos e os áudios da pessoa. */
-const FILES_AT = 'arquivos_ate';
 const MAX_JUMPS = 5;
 const FOLLOW_TIMEOUT_MS = 8_000;
 const TYPING_TIMEOUT_MS = 3_000;
@@ -130,7 +133,7 @@ const NOT_SENT: Record<string, string> = {
   limit_day: 'Os fluxos chegaram ao limite de 1.500 modelos em 24 horas.',
 };
 
-function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: () => FlowGraph, talk: AgentLine[] = [], read?: ReadFiles): FlowDeps {
+function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: () => FlowGraph, talk: AgentLine[] = [], hears?: AgentHears): FlowDeps {
   const conversation = `/v1/inbox/conversations/${encodeURIComponent(person.conversationId)}`;
   const comments = (c: { postId: string }) => `/v1/inbox/comments/${encodeURIComponent(c.postId)}`;
   return {
@@ -144,7 +147,7 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
       const buttons = [...(m.buttons ?? []), ...(m.quickReplies ?? [])].map((b) => b.title);
       if (m.text) talk.push({ from: 'robot', text: m.text, ...(buttons.length ? { buttons } : {}) });
     },
-    agent: (turn) => liveAgent(db, token, person, flow().id, turn, talk, read),
+    agent: (turn) => liveAgent(db, token, person, flow().id, turn, talk, hears),
     async typing() {
       if (!supportsTyping(person.platform)) return;
       // É só um agrado: se falhar, a mensagem sai do mesmo jeito.
@@ -236,13 +239,13 @@ async function runAll(
   db: SupabaseClient,
   token: string,
   /** said: o que a pessoa acabou de escrever. Vazio no relógio, que roda sem ela dizer nada. */
-  first: { flow: FlowGraph; person: FlowPerson; vars: Record<string, string>; start: FlowNode | null; started: boolean; said?: string; read?: ReadFiles },
+  first: { flow: FlowGraph; person: FlowPerson; vars: Record<string, string>; start: FlowNode | null; started: boolean; said?: string; event?: FlowInbound; hears?: AgentHears },
   flows: FlowGraph[],
 ): Promise<Outcome> {
   let { flow, person, vars, start, started } = first;
   const talk = readTalk(vars[TALK]);
   if (first.said?.trim()) talk.push({ from: 'person', text: first.said });
-  const deps = depsFor(db, token, person, () => flow, talk, first.read);
+  const deps = depsFor(db, token, person, () => flow, talk, first.hears);
   const events: FlowEvent[] = [];
   let understood = false;
   for (let jump = 0; ; jump++) {
@@ -252,7 +255,11 @@ async function runAll(
     const next = r.goTo && jump < MAX_JUMPS ? flows.find((f) => f.id === r.goTo) : null;
     const entry = next?.nodes.find((n) => n.type === 'trigger');
     if (!next || !entry) {
-      if (r.wait && usesAgent(flow)) r.vars[TALK] = writeTalk(talk);
+      if (r.wait && usesAgent(flow)) {
+        r.vars[TALK] = writeTalk(talk);
+        // A mensagem que começou a conversa, e as de antes dela, não voltam como pergunta.
+        if (first.event) r.vars[READ] ??= readUpTo(first.event);
+      }
       return { events, last: r, flow, understood };
     }
     person = { ...person, fields: r.fields, tagIds: r.tagIds };
@@ -315,8 +322,9 @@ async function claimBridge(db: SupabaseClient, token: string, person: FlowPerson
 
 /** Continua o fluxo no WhatsApp, com as respostas do Instagram. Se a equipe já assumiu, só avisa que a pessoa chegou. */
 async function arrive(
-  db: SupabaseClient, token: string, person: FlowPerson, c: Extract<Claim, { nodeId: string }>, text: string, how: string, flows: FlowGraph[],
+  db: SupabaseClient, token: string, person: FlowPerson, c: Extract<Claim, { nodeId: string }>, event: FlowInbound, how: string, flows: FlowGraph[],
 ): Promise<{ did: string; result: Record<string, unknown> }> {
+  const { text } = event;
   const at = { flowId: c.flow.id, nodeId: c.nodeId };
   const came: FlowEvent = { ...at, kind: 'choice', detail: how };
   const kept = { fields: c.fields, tagIds: c.tagIds };
@@ -325,7 +333,7 @@ async function arrive(
     const events: FlowEvent[] = [came, { ...at, kind: 'handoff', detail: 'Chegou no WhatsApp com a equipe já atendendo no Instagram.' }];
     return { did: 'handoff', result: { ...kept, handoff: true, events, session: { status: 'done' } } };
   }
-  const o = await runAll(db, token, { flow: c.flow, person: { ...person, ...kept }, vars: { mensagem: text }, start: nextNode(c.flow, c.nodeId), started: false, said: text }, flows);
+  const o = await runAll(db, token, { flow: c.flow, person: { ...person, ...kept }, vars: { mensagem: text }, start: nextNode(c.flow, c.nodeId), started: false, said: text, event }, flows);
   o.events.unshift(came);
   return { did: isQueued(o.last!) ? 'queued' : 'arrived', result: outcomeRow(o, null) };
 }
@@ -353,16 +361,18 @@ async function callBegin(db: SupabaseClient, token: string, event: FlowInbound):
 
 /** Uma mensagem ou um comentário que chegou. Devolve o que fez, para o registro. */
 export async function handleInbound(db: SupabaseClient, token: string, event: FlowInbound): Promise<string> {
+  const arrivedAt = Date.now();
   let begin: Begin = { status: 'busy' };
-  for (let i = 0; begin.status === 'busy' && i < BUSY_TRIES; i++) {
+  for (let i = 0; begin.status === 'busy' && i < INBOUND_TRIES; i++) {
     if (i) await wait(1000);
     begin = await callBegin(db, token, event);
   }
-  return begin.status === 'ok' ? respond(db, token, event, begin) : begin.status;
+  return begin.status === 'ok' ? respond(db, token, event, begin, arrivedAt) : begin.status;
 }
 
-/** Responde com a pessoa já presa, e a solta no fim. `result`: o que fica gravado se nada mudar no caminho. */
-async function respond(db: SupabaseClient, token: string, event: FlowInbound, begin: Extract<Begin, { status: 'ok' }>, result: Record<string, unknown> = {}): Promise<string> {
+/** Responde com a pessoa já presa, e a solta no fim. `arrivedAt`: quando o aviso chegou. `result`: o que fica gravado se nada mudar no caminho. */
+async function respond(db: SupabaseClient, token: string, event: FlowInbound, begin: Extract<Begin, { status: 'ok' }>, arrivedAt = 0, result: Record<string, unknown> = {}): Promise<string> {
+  const lockedAt = Date.now();
   const { person, first, session } = begin;
   let flows = begin.flows;
 
@@ -391,7 +401,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     const test = event.kind === 'message' && !person.optedOut ? findEntry(flows.filter(usesAgent), event, false) : null;
     if (test && startsByWord(test)) {
       if (person.paused) await restartTest(db, token, person);
-      const o = await runAll(db, token, { flow: test.flow, person: { ...person, paused: false }, vars: { mensagem: event.text }, start: entryStart(test), started: true, said: event.text }, flows);
+      const o = await runAll(db, token, { flow: test.flow, person: { ...person, paused: false }, vars: { mensagem: event.text }, start: entryStart(test), started: true, said: event.text, event }, flows);
       result = outcomeRow(o, null);
       return (did = isQueued(o.last!) ? 'queued' : 'started');
     }
@@ -401,7 +411,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
       // O código vale mais que o fluxo em que ela estiver: foi ela quem tocou no botão.
       const c = await claimBridge(db, token, person, { p_code: code });
       if ('nodeId' in c) {
-        ({ did, result } = await arrive(db, token, person, c, event.text, 'Chegou pelo código', flows));
+        ({ did, result } = await arrive(db, token, person, c, event, 'Chegou pelo código', flows));
         return did;
       }
       // Mandou de novo, ou o código não vale mais: a mensagem não responde pergunta nem começa outro fluxo.
@@ -414,7 +424,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     if (session && asking) {
       const c: Claim = saidYes(event.text) ? await claimBridge(db, token, person, { p_bridge: asking }) : { status: 'closed' };
       if ('nodeId' in c) {
-        ({ did, result } = await arrive(db, token, person, c, event.text, 'Chegou pelo telefone', flows));
+        ({ did, result } = await arrive(db, token, person, c, event, 'Chegou pelo telefone', flows));
         return did;
       }
       // Não era ela, escreveu outra coisa ou o prazo venceu: nada do Instagram aparece aqui, e a equipe atende.
@@ -452,49 +462,78 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     if (event.live && entry && session?.flow.id === entry.flow.id) return (did = 'still_waiting');
     // No meio de um fluxo, compartilhar um post ou marcar a conta em um story não responde a pergunta.
     if (session && event.shared) return (did = 'still_waiting');
-    // O agente lê foto, documento e áudio. Os que ele já leu junto com o anterior não pedem outra resposta.
     const withAgent = !!session && usesAgent(session.flow);
-    if (withAgent && event.media && event.files && Date.parse(event.at) <= Date.parse(session.vars[FILES_AT] ?? '')) return (did = 'still_waiting');
+    /** A palavra que recomeça a conversa e o código do Instagram são atendidos no aviso deles. */
+    const apart = (t: string): boolean => {
+      const word = findEntry(flows.filter(usesAgent), { ...event, text: t }, false);
+      return !!readCode(t) || (!!word && startsByWord(word));
+    };
+    const ear = withAgent ? openEar(person, event, session.vars[READ], arrivedAt, apart) : null;
+    // O agente já respondeu esta junto com a anterior.
+    if (ear?.knows(event)) return (did = 'still_waiting');
     let read: ReadFiles | undefined;
-    // Urgência e pedido de pessoa na legenda não esperam a leitura do arquivo.
-    if (withAgent && session.waiting === 'reply' && event.files && !isUrgent(event.text) && !wantsPerson(event.text)) {
-      void depsFor(db, token, person, () => session.flow).typing?.();
-      read = await readForAgent(db, token, person, session.flow.id, event, session.vars[FILES_AT]);
-      text = [event.text, read.text].filter(Boolean).join('\n');
-      // “Parar” dito em áudio vale como escrito. A transcrição põe ponto final.
-      if (STOP_WORDS.has(plain(read.text).replace(/[.,!?]/g, ''))) return await optOut();
+    if (ear && session && session.waiting === 'reply' && !tapped && !event.payload && (event.text.trim() || event.files)) {
+      const messages = await ear.listen();
+      if (askedToStop(messages)) return await optOut();
+      const typed = onlyTyped(messages);
+      if (messages.some((m) => m.files.length)) void depsFor(db, token, person, () => session.flow).typing?.();
+      // Urgência e pedido de pessoa não esperam a leitura do arquivo.
+      read = isUrgent(typed.text) || wantsPerson(typed.text) ? typed : await readForAgent(db, token, person, session.flow.id, messages);
+      text = read.text;
+      // “Parar” dito em áudio vale como escrito.
+      if (askedToStop(read.spoken.map((t) => ({ text: t })))) return await optOut();
     }
     // Um áudio que não deu para ouvir, sem nada mais que diga o que ela quer.
     const unheard = !!read?.unheard && !read.error && !text && !read.files.length;
     // Áudio ou foto no lugar da resposta: pede para escrever e continua esperando; na segunda vez, passa para a equipe.
     if (session?.waiting === 'reply' && event.media && (withAgent ? !event.files || unheard : needsText(session.flow, session.nodeId))) {
       const asked = Date.parse(session.vars[MEDIA_AT] ?? '');
-      if (Date.now() - asked < MEDIA_BURST_MS) return (did = 'still_waiting');
+      const burst = Date.now() - asked < MEDIA_BURST_MS;
+      if (burst && !ear) return (did = 'still_waiting');
       const at = { flowId: session.flow.id, nodeId: session.nodeId };
       const row = { id: session.id, flowId: session.flow.id, version: session.flow.version };
-      if (asked) {
+      if (asked && !burst) {
         result = { handoff: true, events: [{ ...at, kind: 'handoff', detail: withAgent ? 'Mandou duas vezes algo que o agente não conseguiu abrir.' : 'Respondeu duas vezes com áudio ou foto.' }], session: { ...row, status: 'done' } };
         return (did = 'handoff');
       }
-      const failure = await insist(() => depsFor(db, token, person, () => session.flow).send({ text: unheard ? AUDIO_REPLY : withAgent ? AGENT_MEDIA_REPLY : MEDIA_REPLY }))
+      // Outro logo em seguida: o pedido já foi feito.
+      const failure = burst ? null : await insist(() => depsFor(db, token, person, () => session.flow).send({ text: unheard ? AUDIO_REPLY : withAgent ? AGENT_MEDIA_REPLY : MEDIA_REPLY }))
         .then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err)));
       const ms = answerDeadline(session.flow, session.nodeId);
       result = {
-        events: [failure ? { ...at, kind: 'failed', detail: failure } : { ...at, kind: 'sent' }],
+        events: burst ? [] : [failure ? { ...at, kind: 'failed', detail: failure } : { ...at, kind: 'sent' }],
         // O prazo da pergunta recomeça: a pessoa acabou de receber o pedido.
         session: {
           ...row, status: 'waiting', nodeId: session.nodeId, waiting: 'reply', wakeAt: ms ? new Date(afterNight(Date.now() + ms, Date.now(), person.lastInboundAt)).toISOString() : null,
-          vars: { ...session.vars, [MEDIA_AT]: new Date().toISOString(), ...(read ? { [FILES_AT]: read.until } : {}) },
+          vars: { ...session.vars, ...(burst ? {} : { [MEDIA_AT]: new Date().toISOString() }), ...(ear ? { [READ]: ear.saved() } : {}) },
         },
       };
-      return (did = 'asked_text');
+      return (did = burst ? 'still_waiting' : 'asked_text');
     }
     if (session && event.kind === 'message' && !tapped) {
       const back = resumeFrom(session.flow, session, { text });
       if (back) {
-        const vars: Record<string, string> = { ...session.vars, ...base, mensagem: optionTitle(session.flow, session.nodeId, text) ?? text, ...(read ? { [FILES_AT]: read.until } : {}) };
+        const vars: Record<string, string> = { ...session.vars, ...base, mensagem: optionTitle(session.flow, session.nodeId, text) ?? text };
         delete vars[MEDIA_AT];
-        const o = await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false, said: read?.said ?? event.text, read }, flows);
+        const hears: AgentHears | undefined = ear && read ? { read, until: lockedAt + AGENT_UNTIL_MS } : undefined;
+        let left = false;
+        if (hears && ear) {
+          hears.more = async () => {
+            const messages = await ear.more();
+            if (!messages.length) return null;
+            const later = askedToStop(messages) ? null : await readForAgent(db, token, person, session.flow.id, messages);
+            if (!later || askedToStop(later.spoken.map((t) => ({ text: t })))) {
+              left = true;
+              throw new PersonLeft();
+            }
+            text = [text, later.text].filter(Boolean).join('\n');
+            hears.read = { ...later, files: [...(hears.read?.files ?? []), ...later.files] };
+            return later.said;
+          };
+        }
+        const o = await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false, said: read?.said ?? event.text, hears }, flows);
+        if (left) return await optOut();
+        if (ear && o.last!.wait) o.last!.vars[READ] = ear.saved();
         o.events.unshift(replyEvent(session.flow, session.nodeId, event.text, { handoff: o.last!.handoff || !!o.last!.callTeam, understood: o.understood }));
         result = outcomeRow(o, session.id);
         return (did = isQueued(o.last!) ? 'queued' : 'resumed');
@@ -520,7 +559,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     const title = tapped && entry.flow.nodes.find((n) => n.id === entry.nodeId)?.data.options?.find((o) => `opt:${o.id}` === entry.handle)?.title;
     if (title) base.mensagem = title;
     if (tapped && !start) return did;
-    const o = await runAll(db, token, { flow: entry.flow, person, vars: same ? { ...session!.vars, ...base } : base, start, started: !tapped, said: base.mensagem }, flows);
+    const o = await runAll(db, token, { flow: entry.flow, person, vars: same ? { ...session!.vars, ...base } : base, start, started: !tapped, said: base.mensagem, event }, flows);
     if (title) o.events.unshift({ flowId: entry.flow.id, nodeId: entry.nodeId, kind: 'choice', detail: title });
     result = outcomeRow(o, same ? session!.id : null);
     return (did = isQueued(o.last!) ? 'queued' : tapped ? 'tapped' : 'started');
@@ -558,7 +597,7 @@ export async function startFlow(db: SupabaseClient, token: string, event: FlowIn
     const flow = flows.find((f) => f.id === flowId);
     const entry = flow && manualEntry(flow, event.accountId, event.ad);
     if (!flow || !entry) return { status: 'not_live' };
-    const o = await runAll(db, token, { flow, person, vars: { mensagem: event.text }, start: nextNode(flow, entry.id), started: true, said: event.text }, flows);
+    const o = await runAll(db, token, { flow, person, vars: { mensagem: event.text }, start: nextNode(flow, entry.id), started: true, said: event.text, event }, flows);
     result = outcomeRow(o, null);
     if (isQueued(o.last!)) return { status: 'queued' };
     const lost = o.events.find((e) => e.kind === 'failed' || e.kind === 'blocked_window');
@@ -631,6 +670,9 @@ export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | n
     const now = !!pending && mayAnswer;
     const vars: Record<string, string> = { ...renewAgent(last.vars, node.id), [TALK]: writeTalk(now ? talk : [...talk, ...left]) };
     delete vars[MEDIA_AT];
+    // O que já está na conversa não volta como mensagem nova. A que vai ser respondida agora fica de fora desta conta.
+    const seen = messages.filter((m) => m.direction === 'incoming').map((m) => ({ at: m.createdAt, text: m.message ?? '' }));
+    vars[READ] = readUpTo(seen.at(-1) ?? event, seen, now ? pending : undefined);
     // O follow-up já tinha saído, e ela não respondeu: segue dali, sem mandar o mesmo texto de novo.
     const sentNode = nextNode(last.flow, node.id, TIMEOUT);
     const resend = !(last.status === 'cancelled' && sentNode?.type === 'question' && sentNode.id === last.nodeId && nextNode(last.flow, sentNode.id)?.id === node.id);
@@ -644,7 +686,7 @@ export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | n
     if (!now) return { agent: 'waiting', pending: !!pending, followUp: !!wakeAt };
     answering = true;
     const held = { ...begin, person, first: false, session: { id: last.id, nodeId: node.id, waiting: 'reply' as const, vars, flow: last.flow } };
-    return { agent: 'answering', pending: true, answer: () => respond(db, token, { ...event, ...pending }, held, result) };
+    return { agent: 'answering', pending: true, answer: () => respond(db, token, { ...event, ...pending }, held, 0, result) };
   } finally {
     if (!answering) await commit(db, token, person, result);
   }

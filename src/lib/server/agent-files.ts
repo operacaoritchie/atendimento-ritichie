@@ -1,6 +1,4 @@
-import { filesOf } from '@/lib/flows/inbound';
-import type { FlowInbound, FlowPerson, InboundFile } from '@/lib/flows/types';
-import type { Message } from '@/lib/types';
+import type { InboundFile } from '@/lib/flows/types';
 import { NoTranscription, transcribe } from '@/lib/server/transcribe';
 import { fetchWithTimeout, zernioFetch } from '@/lib/server/zernio';
 
@@ -20,16 +18,12 @@ interface AudioFile {
   seconds: number;
 }
 
-/** Fotos mandadas juntas chegam como mensagens separadas: espera um pouco e lê todas de uma vez. */
-const GATHER_MS = 4_000;
-const BEFORE_MS = 20_000;
 const MAX_FILES = 5;
 const MAX_BYTES = 7 * 1024 * 1024;
 /** Curtos de propósito: com a IA e as pausas entre mensagens, tudo precisa caber nos 90 segundos em que o banco segura a pessoa. */
-const LIST_TIMEOUT_MS = 3_000;
 const DOWNLOAD_MS = 8_000;
-/** Tudo junto: a espera, a lista, os arquivos e a transcrição. */
-const READ_MS = 18_000;
+/** Tudo junto: os arquivos e a transcrição. */
+const READ_MS = 14_000;
 const AUDIO_MAX_SECONDS = 180;
 /** Para o formato que não diz a duração: 3 minutos de MP3 comum. */
 const AUDIO_MAX_BYTES = 3 * 1024 * 1024;
@@ -91,40 +85,22 @@ async function download(file: InboundFile, deadline: AbortSignal): Promise<Agent
   return read;
 }
 
-async function recent(person: FlowPerson): Promise<Message[]> {
-  try {
-    const query = new URLSearchParams({ accountId: person.accountId, limit: '15', sortOrder: 'desc' });
-    const res = await zernioFetch(`/v1/inbox/conversations/${encodeURIComponent(person.conversationId)}/messages?${query}`, undefined, LIST_TIMEOUT_MS);
-    const body = (res.ok ? await res.json() : null) as { messages?: Message[] } | null;
-    return Array.isArray(body?.messages) ? body.messages : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Os arquivos desta mensagem e os que vieram junto com ela. `until`: até que hora já foram vistos. */
-async function gather(person: FlowPerson, event: Pick<FlowInbound, 'files' | 'at'>, readUntil: string | undefined): Promise<{ files: InboundFile[]; until: string }> {
-  await new Promise<void>((r) => setTimeout(r, GATHER_MS));
-  const at = Date.parse(event.at);
-  const from = Math.max(at - BEFORE_MS, Date.parse(readUntil ?? '') || 0);
-  const found = (await recent(person))
-    .filter((m) => m.direction === 'incoming')
-    .map((m) => ({ at: Date.parse(m.createdAt), silent: !m.message?.trim(), files: filesOf(m.attachments) }))
-    // Arquivo com legenda, fora este, é respondido na vez dele.
-    .filter((m) => m.files.length > 0 && (m.at === at || (m.silent && m.at > from)))
-    .reverse();
-  if (!found.some((m) => m.at === at)) found.push({ at, silent: true, files: event.files ?? [] });
-  return { files: found.flatMap((m) => m.files).slice(0, MAX_FILES), until: new Date(Math.max(...found.map((m) => m.at))).toISOString() };
+/** Uma mensagem da pessoa. */
+export interface Said {
+  at: string;
+  text: string;
+  files: InboundFile[];
 }
 
 export interface ReadFiles {
   /** Foto e PDF, para a IA ver. */
   files: AgentFile[];
-  /** O que foi dito nos áudios. */
+  /** O que a pessoa escreveu e falou, na ordem dela. */
   text: string;
+  /** O que foi dito em cada áudio. */
+  spoken: string[];
   /** Como tudo entra na conversa que o agente lê. */
   said: string;
-  until: string;
   /** Duração somada dos áudios, e o custo de passar para texto. */
   audio: { seconds: number; usd: number } | null;
   /** Não deu para ouvir: a pessoa pode escrever. */
@@ -135,27 +111,43 @@ export interface ReadFiles {
 
 const SAID = { image: '[mandou uma foto]', pdf: '[mandou um documento]' };
 
+/** Só o que foi escrito, sem abrir arquivo nenhum. */
+export function onlyTyped(messages: Said[]): ReadFiles {
+  const text = messages.map((m) => m.text.trim()).filter(Boolean).join('\n');
+  return { files: [], text, spoken: [], said: text, audio: null };
+}
+
 /** Lê o que a pessoa mandou. Nunca lança: o motivo vem em `unheard` ou em `error`. */
-export async function readFiles(person: FlowPerson, event: Pick<FlowInbound, 'files' | 'at' | 'text'>, readUntil: string | undefined): Promise<ReadFiles> {
+export async function readFiles(messages: Said[]): Promise<ReadFiles> {
   const deadline = AbortSignal.timeout(READ_MS);
-  const got = await gather(person, event, readUntil);
-  const out: ReadFiles = { files: [], text: '', said: event.text, until: got.until, audio: null };
+  const out = onlyTyped(messages);
   try {
-    const all = await Promise.all(got.files.map((f) => download(f, deadline)));
-    // A hora do aviso e a da lista podem diferir um pouco: o mesmo arquivo não conta duas vezes.
-    const unique = all.filter((f, i) => all.findIndex((g) => g.data === f.data) === i);
-    out.files = unique.filter((f): f is AgentFile => f.kind !== 'audio');
-    const audios = unique.filter((f): f is AudioFile => f.kind === 'audio');
-    const heard = await Promise.allSettled(audios.map((a) => transcribe(a, deadline)));
+    const sent = messages.flatMap((m) => m.files.map((file) => ({ m, file }))).slice(0, MAX_FILES);
+    const all = await Promise.all(sent.map(async ({ m, file }) => ({ m, file: await download(file, deadline) })));
+    // O aviso e a lista podem trazer o mesmo arquivo: ele não conta duas vezes.
+    const unique = all.filter((f, i) => all.findIndex((g) => g.file.data === f.file.data) === i);
+    const isAudio = (f: AgentFile | AudioFile): f is AudioFile => f.kind === 'audio';
+    out.files = unique.map((f) => f.file).filter((f): f is AgentFile => !isAudio(f));
+    const audios = unique.flatMap(({ m, file }) => (isAudio(file) ? [{ m, file }] : []));
+    const heard = await Promise.allSettled(audios.map((a) => transcribe(a.file, deadline)));
     const texts = heard.flatMap((h) => (h.status === 'fulfilled' ? [h.value] : []));
     // O que já foi transcrito foi cobrado, mesmo quando outro áudio falha.
-    if (texts.length) out.audio = { seconds: audios.reduce((sum, a) => sum + a.seconds, 0), usd: texts.reduce((sum, t) => sum + t.usd, 0) };
+    if (texts.length) out.audio = { seconds: audios.reduce((sum, a) => sum + a.file.seconds, 0), usd: texts.reduce((sum, t) => sum + t.usd, 0) };
     const failed = heard.find((h): h is PromiseRejectedResult => h.status === 'rejected')?.reason as Error | undefined;
     if (failed instanceof NoTranscription) out.unheard = failed.message;
     else if (failed) out.error = failed.message;
-    else if (audios.length && texts.some((t) => !t.text)) out.unheard = 'Não deu para entender o áudio.';
-    out.text = texts.map((t) => t.text).filter(Boolean).join('\n');
-    out.said = [...out.files.map((f) => SAID[f.kind]), ...texts.filter((t) => t.text).map((t) => `[áudio] ${t.text}`), out.unheard && '[áudio que não deu para ouvir]', event.text].filter(Boolean).join(' ');
+    else if (texts.some((t) => !t.text)) out.unheard = 'Não deu para entender o áudio.';
+    const spokenIn = (m: Said) => audios.map((a, i) => ({ m: a.m, h: heard[i] })).filter((a) => a.m === m).map(({ h }) => (h.status === 'fulfilled' ? h.value.text : ''));
+    out.spoken = messages.flatMap(spokenIn).filter(Boolean);
+    out.text = messages.flatMap((m) => [...spokenIn(m), m.text.trim()]).filter(Boolean).join('\n');
+    out.said = messages
+      .map((m) => [
+        ...unique.flatMap((f) => (f.m === m && !isAudio(f.file) ? [SAID[f.file.kind]] : [])),
+        ...spokenIn(m).map((t) => (t ? `[áudio] ${t}` : '[áudio que não deu para ouvir]')),
+        m.text.trim(),
+      ].filter(Boolean).join(' '))
+      .filter(Boolean)
+      .join('\n');
   } catch (err) {
     out.error = err instanceof Error ? err.message : 'Não foi possível abrir o arquivo que a pessoa mandou.';
   }

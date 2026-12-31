@@ -90,6 +90,9 @@ export class FlowBusy extends Error {
   }
 }
 
+/** A pessoa pediu para sair enquanto a IA pensava: a resposta não sai. */
+export class PersonLeft extends Error {}
+
 /** Guardado na conversa enquanto uma mensagem espera a vez: bloco e parte em que ficou, e desde quando espera. */
 const QUEUED_AT = 'fila_em';
 const QUEUED_SINCE = 'fila_desde';
@@ -543,6 +546,11 @@ export async function runFlow(input: {
               exit = reply.exit;
               out.understood = true;
             } catch (err) {
+              if (err instanceof PersonLeft) {
+                out.optedOut = true;
+                log('opted_out', n.id);
+                return out;
+              }
               log('failed', n.id, err instanceof Error ? err.message : String(err));
               exit = 'equipe';
             }

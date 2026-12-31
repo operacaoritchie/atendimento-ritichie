@@ -10,7 +10,8 @@ import { leadFromWebhook } from '@/lib/webhook-lead';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 // Os fluxos rodam depois da resposta: a Zernio desiste de esperar em 5 segundos.
-export const maxDuration = 120;
+// Quem escreve enquanto o robô responde espera a vez (até 90 segundos) e só então é atendido.
+export const maxDuration = 300;
 
 /**
  * Receptor dos avisos da Zernio. Sem sessão de usuário: a prova de que veio da Zernio é a assinatura

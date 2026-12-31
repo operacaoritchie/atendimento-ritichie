@@ -67,6 +67,13 @@ const lines = () => m.askAgent.mock.calls[0][0].lines as { from: string; text: s
 const resumed = () => m.user.mock.calls.filter(([name]) => name === 'flow_robot_resume').length;
 
 describe('devolver ao robô', () => {
+  it('duas mensagens paradas entram uma vez só, e o que já foi dito não volta', async () => {
+    messages = [...story, msg(6, 'incoming', 'Papada'), msg(5, 'incoming', 'Quanto custa?')];
+    await (await click()).answer!();
+    expect(m.askAgent).toHaveBeenCalledTimes(1);
+    expect(lines().at(-1)).toEqual({ from: 'person', text: 'Papada\nQuanto custa?' });
+    expect(JSON.stringify(lines()).match(/Quanto custa/g)).toHaveLength(1);
+  });
   it('o agente responde o que ficou parado, lembrando a conversa', async () => {
     const r = await click();
     expect(r.agent).toBe('answering');

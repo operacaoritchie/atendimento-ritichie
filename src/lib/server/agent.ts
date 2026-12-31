@@ -9,6 +9,7 @@ import type { AgentFile } from '@/lib/server/agent-files';
 const MODEL = 'claude-opus-5-6';
 /** O banco solta a pessoa em 90 segundos: a IA e as pausas da conversa precisam caber nisso. */
 const TIMEOUT_MS = 35_000;
+const TIMEOUT_MIN_MS = 10_000;
 /** US$ por milhão de tokens deste modelo. Se outro modelo responder no lugar, o custo é aproximado. */
 const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
 
@@ -43,10 +44,11 @@ const blockOf = (f: AgentFile): Anthropic.Beta.Messages.BetaContentBlockParam =>
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
     : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } };
 
-export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[] }): Promise<AgentAnswer> {
+/** `ms`: quanto tempo resta para ela pensar. */
+export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[]; ms?: number }): Promise<AgentAnswer> {
   let usd = 0;
   try {
-    const client = new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 0 });
+    const client = new Anthropic({ timeout: Math.max(TIMEOUT_MIN_MS, Math.min(TIMEOUT_MS, q.ms ?? TIMEOUT_MS)), maxRetries: 0 });
     const files = q.files ?? [];
     const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: [...files.map(blockOf), { type: 'text', text: turnPrompt(q.lines, q.known, new Date(), files.length) }] }];
     if (files.some((f) => f.kind === 'pdf')) {

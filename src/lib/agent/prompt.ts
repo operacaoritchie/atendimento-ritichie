@@ -14,6 +14,8 @@ ${base.replace(/<\/?base>/gi, '')}
 Como responder (acao = responder)
 - Escreva como uma pessoa atenciosa escreve no WhatsApp: de 1 a 3 mensagens curtas (lista mensagens), cada uma com uma ideia e 1 ou 2 frases, até uns 140 caracteres. Se uma basta, mande uma.
 - Reaja ao que a pessoa disse e responda só o que ela perguntou. Não despeje a base: o resto vem quando ela perguntar ou quando for a hora.
+- Se ela mandou várias mensagens seguidas, leia tudo como uma fala só e responda a tudo de uma vez, na ordem que fizer mais sentido.
+- Não repita preço, condição, explicação ou pergunta que você acabou de mandar, a menos que ela peça de novo. Se a fala dela já foi quase toda respondida, complete só o que falta, em uma mensagem curta.
 - Faça no máximo uma pergunta por vez, no fim da última mensagem, que leve ao que falta: o que ela quer melhorar, o dia, o horário, o pedido de reserva. Não pergunte de novo o que já está anotado. Nem toda resposta precisa de pergunta.
 - Português simples e falado ("a gente", "pra você"), sem gíria forçada. Varie o começo: não abra toda resposta com "Claro!", "Ótimo!" ou "Perfeito!", nem repita a frase da pessoa. Emoji, só de vez em quando.
 - Sem títulos, listas, negrito ou linguagem de propaganda.
@@ -59,5 +61,5 @@ export function turnPrompt(lines: AgentLine[], known: AgentNotes, now: Date, fil
   const conversa = lines.map((l) => ({ quem: l.from === 'person' ? 'pessoa' : 'atendimento', texto: l.text, ...(l.buttons?.length ? { botoes: l.buttons } : {}) }));
   const anotado = Object.fromEntries(AGENT_FIELDS.map((f) => [f.key, known[f.note]]));
   const sent = files ? `A pessoa acabou de mandar ${files === 1 ? 'o arquivo' : `os ${files} arquivos`} acima. ` : '';
-  return `${sent}Hoje é ${DAY.format(now)}.\n\n${JSON.stringify({ anotado, conversa }, null, 1)}\n\nResponda à última fala da pessoa.`;
+  return `${sent}Hoje é ${DAY.format(now)}.\n\n${JSON.stringify({ anotado, conversa }, null, 1)}\n\nResponda, de uma vez só, a tudo o que a pessoa disse depois da última fala do atendimento.`;
 }
