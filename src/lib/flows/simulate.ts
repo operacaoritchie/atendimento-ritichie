@@ -1,6 +1,7 @@
 import { AGENT_FIELDS, type AgentLine, type AgentReply, type AgentTurn } from '@/lib/agent/types';
 import { durationLabel } from './blocks';
-import { ASK, readyText, saidYes } from './bridge';
+import { agentHere } from './agent-at';
+import { ARRIVED, ASK, CAME, COMMENTED, readyText, saidYes, withoutCode } from './bridge';
 import { fieldSlug, plain } from './fields';
 import { entryStart, findEntry, nextNode, startsByWord } from './match';
 import { BACK_WORDS, forChannel, STOP_REPLY, STOP_WORDS } from './message';
@@ -53,11 +54,14 @@ export interface SimNames {
   agent?: (turn: AgentTurn, lines: AgentLine[]) => Promise<{ reply: AgentReply; usd: number }>;
 }
 
-/** A conversa como o agente lê: só o que a pessoa viu e escreveu. */
+const OPENED = 'A pessoa abriu o WhatsApp.';
+/** A conversa como o agente lê: só o que a pessoa viu e escreveu neste canal. */
 const linesFor = (lines: SimLine[]): AgentLine[] =>
-  lines.flatMap((l): AgentLine[] => {
-    if (l.from === 'note') return [];
-    if (l.from !== 'robot') return [{ from: 'person', text: l.text }];
+  lines.slice(Math.max(0, lines.findLastIndex((l) => l.from === 'note' && l.text === OPENED))).flatMap((l): AgentLine[] => {
+    if (l.from === 'note') return l.text === OPENED ? [{ from: 'robot', text: CAME }] : [];
+    if (l.from === 'comment') return [{ from: 'person', text: `${COMMENTED} ${l.text}` }];
+    if (l.from === 'person') return [{ from: 'person', text: withoutCode(l.text) || l.text }];
+    if (l.from !== 'robot') return [];
     const buttons = [...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])].map((b) => b.title);
     return [{ from: 'robot', text: l.message.text ?? '', ...(buttons.length ? { buttons } : {}) }];
   });
@@ -212,7 +216,7 @@ export async function simWait(flow: FlowGraph, sim: SimState, names: SimNames): 
 /** Dali em diante a conversa é no WhatsApp, com as respostas que ela deu no Instagram. */
 function arrive(flow: FlowGraph, sim: SimState, names: SimNames): Promise<SimState> {
   const { bridge, ...rest } = sim;
-  return walk(flow, { ...rest, wait: null }, nextNode(flow, bridge!.nodeId), { mensagem: '' }, names);
+  return walk(flow, { ...rest, wait: null }, nextNode(flow, bridge!.nodeId), { mensagem: '', ...(agentHere(flow, 'whatsapp') ? { [ARRIVED]: '1' } : {}) }, names);
 }
 
 /** A pessoa mandou a mensagem pronta no WhatsApp. `code` falso: ela apagou o código antes de mandar. */
@@ -227,7 +231,7 @@ export async function simArrive(flow: FlowGraph, sim: SimState, code: boolean, n
     crossed: true,
     // Outra conversa, em outra conta: os começos do Instagram não valem nela.
     person: { ...sim.person, platform: 'whatsapp', accountId: '', username: null, phone: phone ? `+55${phone}` : '+5511900000000', lastInboundAt: new Date(Date.now() + sim.ahead).toISOString() },
-    lines: [...sim.lines, { from: 'note', text: 'A pessoa abriu o WhatsApp.' }, { from: 'person', text: code ? text : text.split('\n')[0] }],
+    lines: [...sim.lines, { from: 'note', text: OPENED }, { from: 'person', text: code ? text : text.split('\n')[0] }],
   };
   const note = (t: string): SimState => ({ ...here, bridge: undefined, lines: [...here.lines, { from: 'note', text: t }] });
   if (sim.person.paused) return note('A equipe já tinha assumido no Instagram: o robô não fala, e a equipe é avisada de que ela chegou.');

@@ -30,6 +30,15 @@ export const WA_TEXT = 'Oi! Vim pelo Instagram e quero continuar meu atendimento
 /** O texto que já sai escrito no WhatsApp da pessoa. */
 export const readyText = (text: string | undefined, code: string): string => `${text?.trim() || WA_TEXT}\n\nCódigo: ${code.slice(0, 4)}-${code.slice(4)}`;
 
+/** O que a pessoa escreveu ao chegar, sem o código: é assim que o Agente de IA lê. */
+export const withoutCode = (text: string): string => text.replace(/\s*C[óo]digo:?\s*[2-9A-HJKMNP-Z]{4}[-–—][2-9A-HJKMNP-Z]{4}(?![A-Z0-9])/gi, '').trim();
+/** Vai na conversa que o agente lê, para ele não começar do zero com quem já falou no Instagram. */
+export const CAME = '[a pessoa veio do Instagram]';
+/** Marca, na conversa do WhatsApp, que as respostas do Instagram valem como anotações do agente. */
+export const ARRIVED = 'chegou';
+/** Comentário que o agente responde no privado. */
+export const COMMENTED = '[comentou em uma publicação]';
+
 /** Número do WhatsApp como o link pede: só números, com o país. Null: não é um número que dê para chamar. */
 export function waNumber(raw: string | undefined): string | null {
   const digits = (raw ?? '').replace(/\D/g, '');

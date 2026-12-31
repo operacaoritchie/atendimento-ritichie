@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withCountry } from '@/lib/phone';
-import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
+import { agentHere, doorNow, onlyExactWord } from '@/lib/flows/agent-at';
+import { ARRIVED, ASK, ASKING, CAME, COMMENTED, newCode, readCode, saidYes, withoutCode } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/lib/flows/match';
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
@@ -143,11 +144,11 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
     async send(m) {
       const post = () => zernioPost(`${conversation}/messages`, sendBody(person, m));
       // A fala do agente não volta para a fila: ele teria de pensar, e cobrar, outra vez.
-      await (usesAgent(flow()) ? insist(post) : post());
+      await (agentHere(flow(), person.platform) ? insist(post) : post());
       const buttons = [...(m.buttons ?? []), ...(m.quickReplies ?? [])].map((b) => b.title);
       if (m.text) talk.push({ from: 'robot', text: m.text, ...(buttons.length ? { buttons } : {}) });
     },
-    agent: (turn) => liveAgent(db, token, person, flow().id, turn, talk, hears),
+    agent: (turn) => liveAgent(db, token, person, flow(), turn, talk, hears),
     async typing() {
       if (!supportsTyping(person.platform)) return;
       // É só um agrado: se falhar, a mensagem sai do mesmo jeito.
@@ -255,7 +256,7 @@ async function runAll(
     const next = r.goTo && jump < MAX_JUMPS ? flows.find((f) => f.id === r.goTo) : null;
     const entry = next?.nodes.find((n) => n.type === 'trigger');
     if (!next || !entry) {
-      if (r.wait && usesAgent(flow)) {
+      if (r.wait && agentHere(flow, person.platform)) {
         r.vars[TALK] = writeTalk(talk);
         // A mensagem que começou a conversa, e as de antes dela, não voltam como pergunta.
         if (first.event) r.vars[READ] ??= readUpTo(first.event);
@@ -333,7 +334,10 @@ async function arrive(
     const events: FlowEvent[] = [came, { ...at, kind: 'handoff', detail: 'Chegou no WhatsApp com a equipe já atendendo no Instagram.' }];
     return { did: 'handoff', result: { ...kept, handoff: true, events, session: { status: 'done' } } };
   }
-  const o = await runAll(db, token, { flow: c.flow, person: { ...person, ...kept }, vars: { mensagem: text }, start: nextNode(c.flow, c.nodeId), started: false, said: text, event }, flows);
+  // O agente sabe que ela veio do Instagram, e o que escolheu lá vale como anotado.
+  const agent = agentHere(c.flow, 'whatsapp');
+  const vars = { mensagem: text, ...(agent ? { [ARRIVED]: '1', [TALK]: writeTalk([{ from: 'robot', text: CAME }]) } : {}) };
+  const o = await runAll(db, token, { flow: c.flow, person: { ...person, ...kept }, vars, start: nextNode(c.flow, c.nodeId), started: false, said: withoutCode(text), event }, flows);
   o.events.unshift(came);
   return { did: isQueued(o.last!) ? 'queued' : 'arrived', result: outcomeRow(o, null) };
 }
@@ -397,10 +401,12 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
       return (did = 'opted_in');
     }
     flows = await openFlows(db, token, person, flows);
-    // A palavra do agente sempre recomeça a conversa, mesmo com a equipe já chamada.
-    const test = event.kind === 'message' && !person.optedOut ? findEntry(flows.filter(usesAgent), event, false) : null;
+    // A palavra do agente sempre recomeça a conversa, mesmo com a equipe já chamada. Fluxo aberto ao público não faz isso:
+    // lá a palavra aparece no meio da conversa, e passaria por cima da equipe.
+    const byWord = flows.filter((f) => usesAgent(f) && onlyExactWord(f.nodes));
+    const test = event.kind === 'message' && !person.optedOut ? findEntry(byWord, event, false) : null;
     if (test && startsByWord(test)) {
-      if (person.paused) await restartTest(db, token, person);
+      if (person.paused) await restartTest(db, token, person, test.flow);
       const o = await runAll(db, token, { flow: test.flow, person: { ...person, paused: false }, vars: { mensagem: event.text }, start: entryStart(test), started: true, said: event.text, event }, flows);
       result = outcomeRow(o, null);
       return (did = isQueued(o.last!) ? 'queued' : 'started');
@@ -462,13 +468,16 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     if (event.live && entry && session?.flow.id === entry.flow.id) return (did = 'still_waiting');
     // No meio de um fluxo, compartilhar um post ou marcar a conta em um story não responde a pergunta.
     if (session && event.shared) return (did = 'still_waiting');
-    const withAgent = !!session && usesAgent(session.flow);
+    const agent = session ? agentHere(session.flow, person.platform, session.vars) : undefined;
+    const withAgent = !!session && !!agent;
+    // Quem está conversando com o agente e comenta em outro post não perde a conversa.
+    if (event.kind === 'comment' && agent && session?.nodeId === agent.id && Date.now() - Date.parse(person.lastInboundAt ?? '') < DAY_MS) return (did = 'still_waiting');
     /** A palavra que recomeça a conversa e o código do Instagram são atendidos no aviso deles. */
     const apart = (t: string): boolean => {
-      const word = findEntry(flows.filter(usesAgent), { ...event, text: t }, false);
+      const word = findEntry(byWord, { ...event, text: t }, false);
       return !!readCode(t) || (!!word && startsByWord(word));
     };
-    const ear = withAgent ? openEar(person, event, session.vars[READ], arrivedAt, apart) : null;
+    const ear = withAgent && event.kind === 'message' ? openEar(person, event, session.vars[READ], arrivedAt, apart) : null;
     // O agente já respondeu esta junto com a anterior.
     if (ear?.knows(event)) return (did = 'still_waiting');
     let read: ReadFiles | undefined;
@@ -478,7 +487,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
       const typed = onlyTyped(messages);
       if (messages.some((m) => m.files.length)) void depsFor(db, token, person, () => session.flow).typing?.();
       // Urgência e pedido de pessoa não esperam a leitura do arquivo.
-      read = isUrgent(typed.text) || wantsPerson(typed.text) ? typed : await readForAgent(db, token, person, session.flow.id, messages);
+      read = isUrgent(typed.text) || wantsPerson(typed.text) ? typed : await readForAgent(db, token, person, session.flow, messages);
       text = read.text;
       // “Parar” dito em áudio vale como escrito.
       if (askedToStop(read.spoken.map((t) => ({ text: t })))) return await optOut();
@@ -521,7 +530,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
           hears.more = async () => {
             const messages = await ear.more();
             if (!messages.length) return null;
-            const later = askedToStop(messages) ? null : await readForAgent(db, token, person, session.flow.id, messages);
+            const later = askedToStop(messages) ? null : await readForAgent(db, token, person, session.flow, messages);
             if (!later || askedToStop(later.spoken.map((t) => ({ text: t })))) {
               left = true;
               throw new PersonLeft();
@@ -559,7 +568,7 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     const title = tapped && entry.flow.nodes.find((n) => n.id === entry.nodeId)?.data.options?.find((o) => `opt:${o.id}` === entry.handle)?.title;
     if (title) base.mensagem = title;
     if (tapped && !start) return did;
-    const o = await runAll(db, token, { flow: entry.flow, person, vars: same ? { ...session!.vars, ...base } : base, start, started: !tapped, said: base.mensagem, event }, flows);
+    const o = await runAll(db, token, { flow: entry.flow, person, vars: same ? { ...session!.vars, ...base } : base, start, started: !tapped, said: event.kind === 'comment' ? `${COMMENTED} ${base.mensagem}` : base.mensagem, event }, flows);
     if (title) o.events.unshift({ flowId: entry.flow.id, nodeId: entry.nodeId, kind: 'choice', detail: title });
     result = outcomeRow(o, same ? session!.id : null);
     return (did = isQueued(o.last!) ? 'queued' : tapped ? 'tapped' : 'started');
@@ -642,13 +651,15 @@ export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | n
   const found = await db.rpc('flow_last_session', { p_token: token, ...where });
   if (found.error) throw new Error(`flow_last_session: ${found.error.message}`);
   const last = found.data as LastSession | null;
-  const node = last?.flow.nodes.find((n) => n.type === 'agent' && n.id === last.nodeId) ?? last?.flow.nodes.find((n) => n.type === 'agent');
+  const platform = last?.platform ?? 'whatsapp';
+  // Fluxo com o agente só do outro lado da passagem: aqui a conversa era dos blocos prontos.
+  const node = last ? agentHere(last.flow, platform, last.vars) : undefined;
   if (!last || !node) return only();
 
   let messages = await readConversation(at.accountId, at.conversationId);
   const newest = messages.findLast((m) => m.direction === 'incoming');
   if (!newest) return only();
-  const event: FlowInbound = { ...at, eventId: null, kind: 'message', platform: 'whatsapp', username: null, name: null, phone: null, text: '', payload: null, at: newest.createdAt };
+  const event: FlowInbound = { ...at, eventId: null, kind: 'message', platform, username: null, name: null, phone: null, text: '', payload: null, at: newest.createdAt };
   let begin: Begin = { status: 'busy' };
   for (let i = 0; begin.status === 'busy' && i < RETURN_TRIES; i++) {
     if (i) await wait(1000);
@@ -665,7 +676,7 @@ export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | n
     if (Date.parse(person.lastInboundAt ?? '') > Date.parse(newest.createdAt)) messages = await readConversation(at.accountId, at.conversationId);
     await unpause();
     if (person.optedOut || begin.session || !begin.flows.some((f) => f.id === last.flow.id)) return { agent: 'none' };
-    if ((await mayReply(db, token, person)) !== 'ok') return { agent: 'closed' };
+    if ((await mayReply(db, token, person, [doorNow(last.flow, person.platform)])) !== 'ok') return { agent: 'closed' };
     const { talk, left, teamLast, pending } = pickUp(messages, last);
     const now = !!pending && mayAnswer;
     const vars: Record<string, string> = { ...renewAgent(last.vars, node.id), [TALK]: writeTalk(now ? talk : [...talk, ...left]) };
@@ -734,8 +745,8 @@ export async function runDue(db: SupabaseClient, token: string, limit = 5): Prom
         const back = resumeFrom(session.flow, session, null);
         if (!back) return;
         const open = await openFlows(db, token, person, [session.flow, ...(flows ?? [])]);
-        // Desligaram o agente ou o mês chegou ao limite: o lembrete dele não sai.
-        if (!open.includes(session.flow)) return;
+        // Desligaram o agente ou o mês chegou ao limite: o lembrete dele não sai. Onde só há blocos prontos, o fluxo segue.
+        if (agentHere(session.flow, person.platform) && !open.includes(session.flow)) return;
         const o = await runAll(db, token, { flow: session.flow, person, vars: session.vars, start: back.start, started: false }, open);
         if (back.timedOut) o.events.unshift({ flowId: session.flow.id, nodeId: session.nodeId, kind: 'timeout' });
         result = outcomeRow(o, session.id);

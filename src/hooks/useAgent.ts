@@ -9,6 +9,10 @@ const KEY = ['agent'] as const;
 
 export interface AgentStatus {
   enabled: boolean;
+  /** Conversa no Instagram. */
+  instagram: boolean;
+  /** Conversa com quem chega no WhatsApp pelo botão do Instagram. */
+  arrivals: boolean;
   /** US$ por mês. */
   limit: number;
   /** Quando o limite desligou o agente. */
@@ -19,7 +23,7 @@ export interface AgentStatus {
 export interface AgentLogRow {
   id: number;
   created_at: string;
-  source: 'whatsapp' | 'test';
+  source: 'whatsapp' | 'instagram' | 'test';
   action: string;
   reply: string | null;
   error: string | null;
@@ -65,7 +69,7 @@ function useAgentChange<T>(change: (value: T) => Promise<void>) {
 }
 
 export const useSaveAgent = () =>
-  useAgentChange(async (patch: { enabled?: boolean; monthly_limit_usd?: number }) => {
+  useAgentChange(async (patch: { enabled?: boolean; instagram?: boolean; arrivals?: boolean; monthly_limit_usd?: number }) => {
     const { data, error } = await createClient().from('agent_settings').update(patch).eq('id', true).select('id');
     if (error) throw new Error('Não foi possível salvar.');
     // A regra do banco não devolve erro para quem não é administrador: só não altera nada.

@@ -1,4 +1,5 @@
 import { AGENT_EXITS, AGENT_FIELDS } from '@/lib/agent/types';
+import { onlyExactWord, placesOf } from './agent-at';
 import { WA_TEXT, waNumber } from './bridge';
 import { plain, slotsOf } from './fields';
 import { keywordHit, nextNode } from './match';
@@ -163,6 +164,9 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
           if (variantTexts(d).some((t) => t.length > 1000)) add('error', `“${nodeName(n)}”: a variação passa de 1.000 letras.`, n);
           if (d.followMode === 'ai') {
             if (!agents.length) add('error', `“${nodeName(n)}”: só dá para escrever com IA em um fluxo com o Agente de IA.`, n);
+            const here = placesOf(nodes, edges);
+            if (agents.length && ![...(here.get(n.id) ?? [])].some((p) => agents.some((a) => here.get(a.id)?.has(p))))
+              add('warning', `“${nodeName(n)}”: a IA não conversa neste ponto do fluxo, então aqui sai o texto do bloco.`, n);
             if (edges.some((e) => e.target === n.id && e.sourceHandle !== TIMEOUT)) add('error', `“${nodeName(n)}”: a retomada com IA só pode vir de uma saída “Não respondeu”.`, n);
             if ((d.followGuide ?? '').length > GUIDE_MAX) add('error', `“${nodeName(n)}”: a orientação passa de ${GUIDE_MAX} letras.`, n);
           }
@@ -220,10 +224,16 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         break;
       }
       case 'agent': {
-        // Por enquanto o agente atende só quem recebeu a palavra. Outro começo o abriria para todos os leads.
-        if (triggers.some((t) => (t.data.trigger ?? 'keyword') !== 'keyword' || t.data.keywords?.some((k) => k.match !== 'exact')))
-          add('error', 'O fluxo com o Agente de IA só pode começar por palavra-chave exata na mensagem.', n);
-        add('warning', 'O agente responde a qualquer pessoa que escrever a palavra-chave no WhatsApp, enquanto estiver ligado em Flows > Agente de IA.', n);
+        const ways = triggers.map((t) => ({ exact: onlyExactWord([t]), instagram: known.accounts.find((a) => a.id === t.data.accountId)?.platform === 'instagram', places: placesOf(nodes, edges, t).get(n.id) })).filter((w) => w.places);
+        const onWhatsapp = ways.filter((w) => !w.instagram);
+        const onInstagram = ways.filter((w) => w.instagram && w.places!.has('direct'));
+        // Direto no WhatsApp o agente atende só quem recebeu a palavra. Outro começo o abriria para todos os leads.
+        if (onWhatsapp.some((w) => !w.exact)) add('error', 'O fluxo com o Agente de IA só pode começar por palavra-chave exata na mensagem, ou em uma conta do Instagram.', n);
+        if (onWhatsapp.length) add('warning', 'O agente responde a qualquer pessoa que escrever a palavra-chave no WhatsApp, enquanto estiver ligado em Flows > Agente de IA.', n);
+        if (onInstagram.length)
+          add('warning', `“${nodeName(n)}” conversa no Instagram com ${onInstagram.every((w) => w.exact) ? 'qualquer pessoa que escrever a palavra-chave' : 'todos que começarem este fluxo'}. Só funciona com “Instagram” ligado em Flows > Agente de IA.`, n);
+        if (ways.some((w) => w.instagram && w.places!.has('arrival')))
+          add('warning', `“${nodeName(n)}” conversa no WhatsApp com todos que chegarem pelo botão deste fluxo. Só funciona com “Botão do Instagram” ligado em Flows > Agente de IA.`, n);
         if (!d.base?.trim()) add('error', `“${nodeName(n)}”: escreva a base aprovada. Sem ela, o agente não responde nada.`, n);
         for (const x of AGENT_EXITS)
           if (!nextNode({ nodes, edges }, n.id, optionHandle(x.id))) add(x.id === 'urgencia' ? 'error' : 'warning', `“${nodeName(n)}”: ligue a saída “${x.label}”. Sem ela, a conversa só vai para a equipe.`, n);
@@ -271,7 +281,8 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (!d.flowId) add('error', 'Escolha para qual fluxo ir.', n);
         else if (d.flowId === selfId) add('error', 'Um fluxo não pode ir para ele mesmo.', n);
         else if (!known.liveFlows.some((f) => f.id === d.flowId)) add('warning', 'O fluxo de destino não está no ar.', n);
-        else if (!agents.length && known.liveFlows.some((f) => f.id === d.flowId && f.nodes.some((x) => x.type === 'agent')))
+        // Só passa de um fluxo de palavra exata para outro: senão o agente abriria para todos por este caminho.
+        else if (!(agents.length && onlyExactWord(nodes)) && known.liveFlows.some((f) => f.id === d.flowId && f.nodes.some((x) => x.type === 'agent')))
           add('error', 'O fluxo de destino tem o Agente de IA, que por enquanto só começa pela palavra-chave dele.', n);
         break;
       case 'handoff':

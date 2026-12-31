@@ -1,5 +1,5 @@
 import { filesOf } from '@/lib/flows/inbound';
-import type { FlowGraph, FlowInbound } from '@/lib/flows/types';
+import type { FlowGraph, FlowInbound, FlowPlatform } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import type { Message } from '@/lib/types';
 import { readTalk, TALK } from '@/lib/server/agent-live';
@@ -12,6 +12,7 @@ export interface LastSession {
   /** `done`: o agente passou para a equipe. `cancelled`: a equipe respondeu no meio. */
   status: 'done' | 'cancelled';
   nodeId: string | null;
+  platform?: FlowPlatform;
   vars: Record<string, string>;
   startedAt: string;
   endedAt: string;

@@ -1,13 +1,16 @@
+import { AGENT_EXITS } from '@/lib/agent/types';
 import { BLOCK_W, COL_GAP, connect, newBlock } from './blocks';
-import { INVALID, startsByComment, usesWords, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
+import { INVALID, optionHandle, startsByComment, usesWords, type FlowEdge, type FlowNode, type FlowNodeData, type FlowPlatform, type NodeType, type TriggerKind } from './types';
 
 /** Fluxos de partida do "Criar fluxo". Nascem como rascunho e já ligados; o texto é para a pessoa trocar. */
 
-export type TemplateId = 'capture' | 'link' | 'blank';
+export type TemplateId = 'capture' | 'link' | 'agentOnWhatsapp' | 'agentOnInstagram' | 'blank';
 
-export const TEMPLATES: { id: TemplateId; title: string; help: string }[] = [
+export const TEMPLATES: { id: TemplateId; title: string; help: string; platform?: FlowPlatform }[] = [
   { id: 'capture', title: 'Captura de telefone', help: 'Convida, pede o WhatsApp, guarda o número e cria o lead.' },
   { id: 'link', title: 'Enviar link', help: 'Manda um link (pagamento, grupo) e etiqueta a pessoa.' },
+  { id: 'agentOnWhatsapp', platform: 'instagram', title: 'IA no WhatsApp', help: 'Um botão leva do Instagram ao WhatsApp, e lá a IA faz a triagem.' },
+  { id: 'agentOnInstagram', platform: 'instagram', title: 'IA no Instagram', help: 'A IA conversa no Direct, e a pessoa vai ao WhatsApp só para confirmar.' },
   { id: 'blank', title: 'Em branco', help: 'Monta do zero no editor.' },
 ];
 
@@ -25,6 +28,14 @@ export interface TemplateInput {
 /** "SIM, QUERO" vira duas palavras-chave. */
 export const parseWords = (text: string, match: 'contains' | 'exact' | 'startsWith' = 'contains') =>
   [...new Set(text.split(',').map((w) => w.trim()).filter(Boolean))].map((value) => ({ value, match }));
+
+/** O que o fluxo diz em cada saída do agente. A reserva pode ter um caminho próprio. */
+const AFTER_AGENT: Record<string, string> = {
+  reservar: 'Anotado! Passei o seu pedido para a equipe, que confirma o horário por aqui. O horário só fica reservado depois dessa confirmação.',
+  proxima: 'Tudo bem! Anotei o seu interesse, e a equipe avisa quando houver uma próxima edição.',
+  urgencia: 'Isso precisa ser visto por um profissional de saúde agora. Procure um pronto atendimento ou ligue para o SAMU: 192. Já avisei a equipe.',
+  equipe: 'Passei a sua mensagem para a equipe, que responde por aqui assim que possível.',
+};
 
 const COL = BLOCK_W + COL_GAP;
 const ROW = 270;
@@ -88,6 +99,36 @@ export function buildTemplate(v: TemplateInput): { nodes: FlowNode[]; edges: Flo
       options: [{ id: 'link', title: 'Abrir', url: v.link?.trim() ?? '' }],
     });
     ending({});
+  } else if (v.template === 'agentOnWhatsapp' || v.template === 'agentOnInstagram') {
+    ending({});
+    const onInstagram = v.template === 'agentOnInstagram';
+    if (!onInstagram) add('whatsapp', { label: 'Vai para o WhatsApp' });
+    const agent = add('agent', { label: onInstagram ? 'IA conversa no Instagram' : 'IA conversa no WhatsApp' });
+    const at = (col: number, row: number) => ({ x: agent.position.x + col * COL, y: agent.position.y + row * ROW });
+    const put = (type: NodeType, pos: { x: number; y: number }, data: FlowNodeData, source: string, handle?: string) => {
+      const node = newBlock(type, pos, data);
+      nodes.push(node);
+      edges = connect(edges, source, node.id, handle);
+      return node;
+    };
+    AGENT_EXITS.forEach((x, row) => {
+      const handle = optionHandle(x.id);
+      if (!onInstagram || x.id !== 'reservar') {
+        const says = put('message', at(1, row), { label: x.label, messages: [{ text: AFTER_AGENT[x.id] }] }, agent.id, handle);
+        put('handoff', at(2, row), {}, says.id);
+        return;
+      }
+      const go = put('whatsapp', at(1, row), { label: 'Confirmar no WhatsApp', text: 'Falta só confirmar pelo WhatsApp. Toque no botão e mande a mensagem que já vai pronta. 👇' }, agent.id, handle);
+      const ask = put('question', at(2, row), {
+        label: 'Confirma os dados',
+        messages: [{ text: 'Oi, {{nome}}! Seu pedido: {{dia_preferido}}, às {{horario_preferido}}. Está certo?' }],
+        options: [{ id: 'sim', title: 'Confirmar' }],
+      }, go.id);
+      const done = put('message', at(3, row), { label: 'Pedido confirmado', messages: [{ text: AFTER_AGENT.reservar }] }, ask.id, 'opt:sim');
+      const team = put('handoff', at(4, row), {}, done.id);
+      // Escreveu outra coisa: a equipe lê e responde.
+      edges = connect(edges, ask.id, team.id);
+    });
   } else {
     ending({});
   }

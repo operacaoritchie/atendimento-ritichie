@@ -141,6 +141,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
     regras: [
       'Do Instagram para o WhatsApp: bloco whatsapp, com a saída normal (Chegou) e timeout (Não chegou). Dali em diante o mesmo fluxo fala pelo WhatsApp, com as respostas guardadas. O bloco já põe o código e o link: não monte um botão com wa.me à mão.',
       'Os textos de message, question e whatsapp podem repetir uma resposta guardada com {{código_do_campo}}, e o primeiro nome com {{nome}}. Sem valor, o espaço some.',
+      'Agente de IA vindo do Instagram: agent antes do bloco whatsapp conversa no Instagram; agent ligado em Chegou conversa no WhatsApp. O administrador liga cada caso na tela do agente (Flows > Agente de IA), e os dois começam desligados. Sem isso, o fluxo não começa e os outros atendem.',
       'Quem chega sem o código é reconhecido pelo phoneField, e o robô pergunta se é a pessoa antes de continuar.',
       'Todo fluxo tem pelo menos um bloco trigger, ligado ao primeiro bloco. Pode haver mais de um: por exemplo, um para comentário e outro para mensagem.',
       'Para guardar uma resposta: question → setField. O valor é o último texto da pessoa ou o nome da opção tocada.',

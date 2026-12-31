@@ -7,7 +7,7 @@ O Agente de IA é **um bloco dos Flows**, não um sistema à parte. Ele conduz a
 ## O caminho de uma mensagem
 
 ```
-WhatsApp -> Zernio -> /api/webhooks/zernio (assinatura conferida)
+WhatsApp ou Instagram -> Zernio -> /api/webhooks/zernio (assinatura conferida)
    |
    v
 flow_begin prende a pessoa (até 90 s) e diz em que bloco ela está
@@ -28,10 +28,29 @@ Se qualquer passo falhar, a conversa segue pela saída **Precisa da equipe**. O 
 
 ## Quem ele atende
 
-- Só no **WhatsApp**, e só quem escreve a **palavra-chave exata** do fluxo. A conferência não deixa publicar um fluxo com agente que comece de outro jeito, nem outro fluxo que leve até ele.
-- Só com o agente **ligado** e o mês **dentro do limite** (`agent_may_reply`). Fora disso, os fluxos com agente somem da lista (`openFlows`) e os outros atendem como sempre. Se o banco não responder, vale como desligado.
+São três portas. Quem decide por qual delas o agente fala é o **lugar do bloco** no desenho (`src/lib/flows/agent-at.ts`):
+
+| Porta | Quem é atendido | No desenho | Chave na tela do agente |
+|---|---|---|---|
+| WhatsApp pela palavra | Quem escreve a **palavra-chave exata** | Fluxo que começa no WhatsApp | Vale com o agente ligado |
+| **Botão do Instagram** | Quem toca no botão no Instagram e chega no WhatsApp | Agente depois de "Continuar no WhatsApp", na saída **Chegou** | Própria, começa **desligada** |
+| **Instagram** | Quem começa o fluxo no Direct ou por comentário | Agente antes de "Continuar no WhatsApp" | Própria, começa **desligada** |
+
+- Para alguém ser atendido são precisas **três coisas**: o agente ligado, a chave daquela porta e um fluxo desse tipo publicado. Faltando qualquer uma, o fluxo com o agente some da lista (`openFlows`) e os outros atendem como sempre. Se o banco não responder, vale como desligado.
+- Um fluxo com agente dos dois lados precisa das duas chaves para começar.
+- O mês precisa estar **dentro do limite** (`agent_may_reply`), que soma tudo.
+- Direto no WhatsApp, a conferência só publica com palavra-chave exata. No Instagram aceita qualquer começo, e o aviso diz quem será atendido e qual chave precisa estar ligada.
+- Desligar a chave no meio: a próxima mensagem de quem já conversa com o agente vai para a equipe. Quem já tocou no botão e chega depois também.
 - O agente e os outros fluxos **não respondem a mesma conversa**: cada pessoa está em um fluxo por vez.
-- Escrever a palavra de novo recomeça a conversa, mesmo com a equipe já chamada.
+- Escrever a palavra de novo recomeça a conversa, mesmo com a equipe já chamada. Isso só vale em fluxo que começa **apenas** por palavra exata. Nos fluxos do Instagram, a palavra no meio da conversa não passa por cima da equipe.
+
+### Do Instagram para o WhatsApp
+
+- Na chegada, o agente sabe que a pessoa veio do Instagram e recebe como anotado a área, o dia e o horário que ela já escolheu lá. Ele não vê o código da mensagem pronta. A conversa do Instagram em si não é levada.
+- Quem **só comentou** pode receber uma única mensagem até responder (regra da Meta): a resposta do agente vai inteira nela.
+- Quem está conversando com o agente e comenta em outro post não perde a conversa.
+- No Instagram não aparece "digitando…". A pausa entre as mensagens é a mesma.
+- **Criar fluxo**, com uma conta do Instagram, tem um modelo pronto para cada caso: **IA no WhatsApp** e **IA no Instagram**. Nascem em rascunho; faltam a base aprovada e o número.
 
 A palavra em uso e a base com preços e datas ficam no fluxo, dentro do CRM. Não vão para o código nem para este documento.
 
@@ -77,9 +96,10 @@ O agente **não tem como** apagar card, marcar ganho ou perdido, nem confirmar p
 | `src/lib/server/agent-return.ts` | O que foi dito enquanto a equipe atendeu, para "Devolver ao robô" |
 | `src/lib/server/flows.ts` | Liga tudo ao motor: `respond`, `returnToRobot` e `runDue` |
 | `src/lib/flows/run.ts` | O passo do agente no motor (`case 'agent'`) |
+| `src/lib/flows/agent-at.ts` | Em que canal o agente conversa e de quais chaves o fluxo precisa |
 | `src/lib/flows/validate.ts` | O que impede de publicar |
 
-O motor não conhece a IA: ele pede a resposta por `deps.agent`. No WhatsApp quem responde é `liveAgent`; no botão Testar, `askInTest`. Sem ninguém ali (o ensaio pelo assistente MCP, por exemplo), o bloco segue para a equipe.
+O motor não conhece a IA: ele pede a resposta por `deps.agent`. Nas conversas quem responde é `liveAgent`; no botão Testar, `askInTest`. Sem ninguém ali (o ensaio pelo assistente MCP, por exemplo), o bloco segue para a equipe.
 
 ### A chamada à IA
 
@@ -136,7 +156,7 @@ Só o administrador vê. Todas usam os componentes e as cores que o CRM já tinh
 | Tela | Arquivo | O que tem |
 |---|---|---|
 | Botão **Agente de IA** na lista de fluxos | `src/components/flows/flow-list.tsx` | Leva à tela do agente |
-| **Tela do agente** (`/flows/agente`) | `src/app/flows/agente/page.tsx`, `src/components/agent/agent-screen.tsx` | Liga e desliga, situação da chave, gasto e limite do mês, 20 últimas respostas com o custo e as regras fixas |
+| **Tela do agente** (`/flows/agente`) | `src/app/flows/agente/page.tsx`, `src/components/agent/agent-screen.tsx` | Liga e desliga, onde ele atende, situação da chave, gasto e limite do mês, 20 últimas respostas com o custo e as regras fixas |
 | **Bloco no quadro** | `src/components/flows/flow-board.tsx`, `block-icon.tsx` | Cartão escuro com contorno dourado e uma saída para cada caminho |
 | **Painel do bloco** | `AgentForm`, em `src/components/flows/block-panel.tsx` | Base aprovada, máximo de respostas, prazo, o que ele pode fazer e em quais etapas responde |
 | **Testar** | `src/components/flows/test-panel.tsx` | Conversa com o desenho da tela, com "digitando". Não envia nada, mas cada resposta usa crédito e entra no gasto |
@@ -144,7 +164,7 @@ Só o administrador vê. Todas usam os componentes e as cores que o CRM já tinh
 
 Os dados da tela vêm de `src/hooks/useAgent.ts`, atualizados a cada 30 segundos. Não dá para ligar sem a chave no servidor ou com o mês no limite.
 
-A opção **Só em algumas etapas** por enquanto só vale no botão Testar. No WhatsApp ela não é conferida.
+A opção **Só em algumas etapas** por enquanto só vale no botão Testar. Nas conversas de verdade ela não é conferida.
 
 **Publicar e versões** são os dos fluxos: a edição fica no rascunho, a base só muda para os clientes ao publicar, e quem está no meio da conversa termina na versão em que começou.
 
@@ -152,7 +172,7 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. No W
 
 | Item | Para quê |
 |---|---|
-| `agent_settings` | Uma linha só: ligado (começa desligado), limite do mês e quando o limite desligou |
+| `agent_settings` | Uma linha só: ligado, `arrivals` (botão do Instagram) e `instagram`, os três começam desligados, limite do mês e quando o limite desligou |
 | `agent_replies` | Cada pedido à IA e cada áudio: origem, ação, resposta, erro e custo |
 | `agent_may_reply`, `agent_log`, `agent_test_restart`, `flow_last_session` | Só para o servidor, com o segredo do webhook |
 | `agent_status`, `agent_log_test` | Para a tela, só administrador |
@@ -160,7 +180,7 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. No W
 
 As duas tabelas têm RLS e só o administrador lê. Ninguém grava em `agent_replies` direto. Ao chegar no limite, `agent_record` desliga o agente na mesma operação e a equipe recebe um aviso no celular, uma vez.
 
-Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql` e `20261231190000_agent_forget.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
+Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql`, `20261231190000_agent_forget.sql` e `20261231200000_agent_channels.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
 
 ## Dados e privacidade
 
@@ -173,7 +193,7 @@ Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word
 
 ## Testes
 
-`agent.test.ts` (regras, formato, emoji), `agent-live.test.ts` (conversa completa, limite, arquivos), `agent-listen.test.ts` (mensagens seguidas), `agent-return.test.ts` (devolver ao robô) e `agent-route.test.ts` (botão Testar). Cobrem preço, objeção, urgência, pedido de pessoa, pergunta fora da base e falha da IA.
+`agent.test.ts` (regras, formato, emoji), `agent-live.test.ts` (conversa completa, limite, arquivos), `agent-listen.test.ts` (mensagens seguidas), `agent-return.test.ts` (devolver ao robô), `agent-channels.test.ts` (Instagram e chegada pelo botão) e `agent-route.test.ts` (botão Testar). Cobrem preço, objeção, urgência, pedido de pessoa, pergunta fora da base e falha da IA.
 
 Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê no botão Testar ou no WhatsApp.
 
@@ -192,12 +212,14 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 | 9 | Mensagens seguidas em uma resposta só |
 | 10 | Só o emoji da águia, e só oferece explicar o que está na base |
 | 11 | Limpeza diária da memória das conversas encerradas |
+| 12 | Instagram e chegada pelo botão, cada um com a sua chave, desligada de início |
 
 ## Limites conhecidos
 
 - **Áudio** depende de crédito de IA na Vercel. Sem crédito, ele pede para a pessoa escrever; na segunda vez, chama a equipe.
-- Não atende no Instagram e não lê vídeo.
-- A trava por etapa do card não vale no WhatsApp.
+- Não lê vídeo.
+- Instagram e chegada pelo botão: testados com respostas simuladas, ainda não em celular de verdade. Inclui foto e áudio mandados no Direct.
+- A trava por etapa do card só vale no botão Testar.
 - O custo é estimado pelos preços do código. Se outro modelo responder no lugar, é aproximado.
 - Ainda não conferidos em celular de verdade: áudio (falta crédito), foto e PDF, e a pausa quando a equipe manda mídia.
 
@@ -206,4 +228,5 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 - **Preço, data, endereço, explicação:** na base, pelo painel do bloco, e **Publicar**. Não mexe em código.
 - **Jeito de falar ou regra de conduta:** `src/lib/agent/prompt.ts`, com teste.
 - **Trava que não pode depender da IA:** `src/lib/agent/rules.ts`, com teste.
-- **Abrir para todos os pacientes:** a conferência em `validate.ts` impede de propósito. É decisão de quem administra, não um ajuste.
+- **Atender pelo Instagram:** crie o fluxo pelo modelo, teste, publique e ligue a chave da porta na tela do agente. Enquanto a chave estiver desligada, ninguém é atendido pela IA.
+- **Abrir o WhatsApp para todos os pacientes:** a conferência em `validate.ts` impede de propósito. É decisão de quem administra, não um ajuste.

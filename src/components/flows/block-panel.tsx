@@ -242,6 +242,7 @@ function AgentForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) =>
           ))}
         {limited && !stages.length && <Note>Marque pelo menos uma etapa. Sem marcar, ele responde em todas.</Note>}
       </fieldset>
+      <Note>Em fluxo do Instagram, o lugar do bloco decide onde ele conversa: antes de “Continuar no WhatsApp”, no Instagram; depois de “Chegou”, no WhatsApp.</Note>
       <Note>Antes de cada resposta, o CRM confere PARAR e urgência. Quando a equipe assume, o agente fica quieto. O limite de gasto e as regras fixas estão na <Link href="/flows/agente" className="font-medium text-primary underline">tela do agente</Link>.</Note>
     </>
   );

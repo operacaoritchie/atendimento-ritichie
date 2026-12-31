@@ -37,13 +37,15 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
   const triggers = TRIGGERS.filter((t) => !t.platform || t.platform === platform);
   const kind = triggers.some((t) => t.value === trigger) ? trigger : 'keyword';
   const needsWord = usesWords(kind);
+  const templates = TEMPLATES.filter((t) => !t.platform || t.platform === platform);
+  const chosen = templates.some((t) => t.id === template) ? template : 'capture';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return toast.error('Dê um nome ao fluxo.');
     if (makeLead && !stageId) return toast.error('Escolha o funil do lead, ou desligue “Criar lead”.');
     const graph = buildTemplate({
-      template, platform, accountId: account?._id ?? '', trigger: kind, word, link,
+      template: chosen, platform, accountId: account?._id ?? '', trigger: kind, word, link,
       tagId: tagId || undefined, lead: makeLead ? { stageId, ownerId } : null,
     });
     try {
@@ -72,15 +74,15 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
             <fieldset>
               <legend className={step}>2 · Começar de um modelo</legend>
               <div className="grid gap-2.5 sm:grid-cols-3">
-                {TEMPLATES.map((t) => (
+                {templates.map((t) => (
                   <label
                     key={t.id}
                     className={cn(
                       'cursor-pointer rounded-[10px] border-2 p-3 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50',
-                      template === t.id ? 'border-[var(--flow-gold)]! bg-[var(--flow-lead-bg)]' : 'border-[var(--chat-border)] hover:bg-muted/50',
+                      chosen === t.id ? 'border-[var(--flow-gold)]! bg-[var(--flow-lead-bg)]' : 'border-[var(--chat-border)] hover:bg-muted/50',
                     )}
                   >
-                    <input type="radio" name="modelo" className="sr-only" checked={template === t.id} onChange={() => setTemplate(t.id)} />
+                    <input type="radio" name="modelo" className="sr-only" checked={chosen === t.id} onChange={() => setTemplate(t.id)} />
                     <span className="block text-sm font-semibold">{t.title}</span>
                     <span className="mt-1 block text-xs leading-snug text-muted-foreground">
                       {t.id === 'capture' && platform === 'whatsapp' ? 'No WhatsApp o número já vem: pergunta o nome e cria o lead.' : t.help}
@@ -88,7 +90,8 @@ export function CreateFlowDialog({ ctx, onClose }: { ctx: FlowContext; onClose: 
                   </label>
                 ))}
               </div>
-              {template === 'link' && (
+              {chosen.startsWith('agent') && <p className="mt-2.5 text-xs text-muted-foreground">No editor, escreva a base aprovada no bloco do agente e o número no bloco do WhatsApp. Para atender, ligue também em Flows &gt; Agente de IA.</p>}
+              {chosen === 'link' && (
                 <Field label="Link que será enviado" className="mt-2.5" hint="Dá para preencher depois, no editor.">
                   <Input className="h-11 text-foreground" type="url" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />
                 </Field>

@@ -16,8 +16,8 @@ const RULES = [
   'Não envia valor, porcentagem, data ou link que não esteja na base.',
   'Não confirma reserva nem pagamento. Isso é da equipe.',
   'Não diagnostica nem promete resultado. Se perguntarem, diz que é IA.',
-  'Lê foto e PDF no WhatsApp, só para entender o pedido. Exame, receita, documento e comprovante vão para a equipe.',
-  'Ouve áudio de até 3 minutos no WhatsApp e responde por escrito. Precisa de crédito de IA na Vercel; sem ele, pede para a pessoa escrever. Vídeo ele não vê.',
+  'Lê foto e PDF, só para entender o pedido. Exame, receita, documento e comprovante vão para a equipe.',
+  'Ouve áudio de até 3 minutos e responde por escrito. Precisa de crédito de IA na Vercel; sem ele, pede para a pessoa escrever. Vídeo ele não vê.',
   'Não apaga cards nem marca como ganho ou perdido.',
 ];
 
@@ -41,12 +41,37 @@ function Power({ s, ready }: { s: AgentStatus; ready: boolean }) {
           onChange={(e) => save.mutate({ enabled: e.target.checked }, { onError: failed })}
         />
         <span>
-          <span className="font-medium">{s.enabled ? 'Ligado: atende quem escrever a palavra-chave' : 'Desligado'}</span>
-          <span className="block text-[13px] text-muted-foreground">Quem não escreve a palavra continua nos fluxos de sempre. O botão Testar funciona nos dois casos.</span>
+          <span className="font-medium">{s.enabled ? 'Ligado' : 'Desligado'}</span>
+          <span className="block text-[13px] text-muted-foreground">Desligado, os fluxos com o agente não começam, e os outros atendem como sempre. O botão Testar funciona nos dois casos.</span>
         </span>
       </label>
       {full && <p className={warn}>O gasto chegou ao limite do mês{s.stoppedAt ? ` em ${when(s.stoppedAt)}` : ''}. Para usar de novo, aumente o limite{s.enabled ? '' : ' e ligue o agente'}.</p>}
     </>
+  );
+}
+
+const DOORS: { key: 'arrivals' | 'instagram'; title: string; help: string }[] = [
+  { key: 'arrivals', title: 'Botão do Instagram', help: 'A pessoa toca no botão no Instagram e a IA conversa no WhatsApp. No fluxo, o agente fica depois de “Continuar no WhatsApp”.' },
+  { key: 'instagram', title: 'Instagram', help: 'A IA conversa no Direct, e a pessoa só vai ao WhatsApp para confirmar. No fluxo, o agente fica antes de “Continuar no WhatsApp”.' },
+];
+
+function Doors({ s }: { s: AgentStatus }) {
+  const save = useSaveAgent();
+  return (
+    <fieldset className="mt-4 border-t border-[var(--chat-border)] pt-3">
+      <legend className="float-left text-sm font-medium">Onde ele atende</legend>
+      <p className="clear-both pt-1 text-[13px] text-muted-foreground">No WhatsApp, quem escreve a palavra-chave é sempre atendido com o agente ligado. Os outros dois você escolhe:</p>
+      {DOORS.map((d) => (
+        <label key={d.key} className="mt-2 flex min-h-11 items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-0.5 size-5 flex-none accent-primary" checked={s[d.key]} disabled={save.isPending} onChange={(e) => save.mutate({ [d.key]: e.target.checked }, { onError: failed })} />
+          <span>
+            <span className="font-medium">{d.title}</span>
+            <span className="block text-[13px] text-muted-foreground">{d.help}</span>
+          </span>
+        </label>
+      ))}
+      <p className="mt-2 text-[13px] text-muted-foreground">Marcar aqui só libera. Quem é atendido depende de um fluxo desse tipo estar publicado.</p>
+    </fieldset>
   );
 }
 
@@ -58,7 +83,7 @@ function Spending({ s }: { s: AgentStatus }) {
   return (
     <section className={card}>
       <h2 className="text-base font-semibold">Gasto do mês</h2>
-      <p className="mt-1 text-[13px] text-muted-foreground">Soma o WhatsApp e o botão Testar, de toda a equipe. O custo é estimado.</p>
+      <p className="mt-1 text-[13px] text-muted-foreground">Soma o WhatsApp, o Instagram e o botão Testar, de toda a equipe. O custo é estimado.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className="text-sm">
           <p className="text-xs text-muted-foreground">Neste mês</p>
@@ -103,7 +128,7 @@ function Log() {
           {log.data.map((r) => (
             <li key={r.id} className="py-2.5 text-sm">
               <p className="text-xs text-muted-foreground">
-                {when(r.created_at)} · {r.source === 'test' ? 'Testar' : 'WhatsApp'} · {did(r.action)} · {usd(r.usd)}
+                {when(r.created_at)} · {r.source === 'test' ? 'Testar' : r.source === 'instagram' ? 'Instagram' : 'WhatsApp'} · {did(r.action)} · {usd(r.usd)}
               </p>
               {(r.reply || r.error) && <p className="mt-0.5 whitespace-pre-wrap">{r.reply ?? r.error}</p>}
             </li>
@@ -120,8 +145,8 @@ export function AgentScreen() {
   return (
     <div className="space-y-4">
       <section className={card}>
-        <h2 className="text-base font-semibold">Atendimento no WhatsApp</h2>
-        {status.isLoading ? <Skeleton className="mt-3 h-12 w-full" /> : status.data ? <Power s={status.data} ready={key.data === true} /> : <p className="mt-3 text-sm text-muted-foreground">{status.error?.message}</p>}
+        <h2 className="text-base font-semibold">Atendimento</h2>
+        {status.isLoading ? <Skeleton className="mt-3 h-12 w-full" /> : status.data ? <><Power s={status.data} ready={key.data === true} /><Doors s={status.data} /></> : <p className="mt-3 text-sm text-muted-foreground">{status.error?.message}</p>}
         <p className="mt-3 text-[13px] text-muted-foreground">Chave da IA: {key.isLoading ? 'conferindo…' : key.isError ? 'não foi possível conferir' : key.data ? 'cadastrada no servidor' : 'falta cadastrar no servidor'}</p>
         {key.data === false && (
           <p className={warn}>

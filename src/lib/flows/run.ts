@@ -1,7 +1,8 @@
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { typingMs } from '@/lib/agent/typing';
 import { AGENT_FIELDS, MAX_REPLIES_DEFAULT, NO_NOTES, type AgentExit, type AgentNotes, type AgentReply, type AgentTurn } from '@/lib/agent/types';
-import { readyText, waLink, waNumber } from './bridge';
+import { agentHere, agentKey } from './agent-at';
+import { ARRIVED, readyText, waLink, waNumber } from './bridge';
 import { fillText, firstName, hasLink, parseField, plain } from './fields';
 import { nextNode, optionPayload } from './match';
 import { afterNight } from './night';
@@ -117,7 +118,6 @@ const GAP_MS = 700;
 /** Quantas vezes o robô já pediu de novo neste bloco. */
 const triesKey = (nodeId: string) => `tentativas:${nodeId}`;
 /** O que o agente já fez com esta pessoa: quantas respostas deu e o que anotou. */
-const agentKey = (nodeId: string) => `agente:${nodeId}`;
 function agentMemo(raw?: string): { replies: number; notes: AgentNotes } {
   try {
     const v = JSON.parse(raw ?? '{}') as { replies?: number; notes?: Partial<AgentNotes> };
@@ -380,7 +380,7 @@ export async function runFlow(input: {
     delete out.vars[key];
     const d = n.data;
     let text: string | null = null;
-    const brain = flow.nodes.find((x) => x.type === 'agent');
+    const brain = agentHere(flow, person.platform, out.vars);
     if (d.followMode === 'ai' && brain && deps.agent && inWindow()) {
       const memo = agentMemo(out.vars[agentKey(brain.id)]);
       try {
@@ -406,7 +406,7 @@ export async function runFlow(input: {
   let queued = false;
   let pauseLeft = PAUSE_BUDGET_MS;
   /** Fluxo com o agente fala no ritmo de quem digita, também nas mensagens prontas. */
-  const typed = flow.nodes.some((n) => n.type === 'agent');
+  const typed = !!agentHere(flow, person.platform);
   async function rest(wanted: number) {
     const ms = Math.min(wanted, Math.max(GAP_MS, pauseLeft));
     pauseLeft -= ms;
@@ -565,13 +565,17 @@ export async function runFlow(input: {
         case 'agent': {
           const said = out.vars.mensagem ?? '';
           const memo = agentMemo(out.vars[agentKey(n.id)]);
+          // Quem veio do Instagram já disse lá o que quer: o agente não pergunta de novo.
+          if (!out.vars[agentKey(n.id)] && out.vars[ARRIVED]) memo.notes = Object.fromEntries(AGENT_FIELDS.map((f) => [f.note, out.fields[f.key] ?? ''])) as unknown as AgentNotes;
+          // A única mensagem que quem só comentou pode receber já saiu: não adianta pedir uma resposta que não sai.
+          const mute = !inWindow() && !!comment() && !!out.vars.direct_enviado;
           const stage = d.stages?.length ? await deps.stage?.() : null;
           let exit: AgentExit | null = null;
           let reply: AgentReply | null = null;
           // Urgência e pedido de pessoa não dependem da IA.
           if (isUrgent(said)) exit = 'urgencia';
           else if (wantsPerson(said) || memo.replies >= (d.maxReplies || MAX_REPLIES_DEFAULT) || (stage && !d.stages!.includes(stage))) exit = 'equipe';
-          else {
+          else if (!mute) {
             try {
               if (!deps.agent) throw new Error('Neste ensaio a IA não responde. Para ver as respostas dela, use o botão Testar da tela.');
               await deps.typing?.();
@@ -605,9 +609,11 @@ export async function runFlow(input: {
             else if (!hadTime && memo.notes.time && d.can?.notes && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: false });
           }
           if (!exit && reply) {
-            for (const [i, text] of reply.texts.entries()) {
+            // Quem só comentou recebe uma mensagem até responder: a resposta vai inteira nela.
+            const texts = inWindow() ? reply.texts : [reply.texts.join('\n\n')];
+            for (const [i, text] of texts.entries()) {
               if (i) await rest(typingMs(text));
-              const last = i === reply.texts.length - 1 && reply.buttons.length > 0;
+              const last = i === texts.length - 1 && reply.buttons.length > 0;
               await deliver(n, { text, ...(last ? { buttons: reply.buttons.map((title, j) => ({ title, payload: optionPayload(flow.id, n.id, `r${j}`) })) } : {}) });
             }
             memo.replies++;
