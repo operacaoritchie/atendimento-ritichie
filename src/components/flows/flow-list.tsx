@@ -7,8 +7,6 @@ import { CreateFlowDialog } from '@/components/flows/create-flow-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFlowContext, useFlowList, type FlowListItem } from '@/hooks/useFlows';
-import { BLOCK_COLOR, blockTitle, type Names } from '@/lib/flows/blocks';
-import { formatDateTimePt } from '@/lib/crm-format';
 import { cn } from '@/lib/utils';
 
 export function LiveBadge({ flow }: { flow: Pick<FlowListItem, 'live' | 'dirty'> }) {
@@ -27,36 +25,17 @@ const Number = ({ label, value }: { label: string; value: number }) => (
   </div>
 );
 
-function FlowRow({ flow, names }: { flow: FlowListItem; names: Names }) {
-  const trigger = flow.nodes.find((n) => n.type === 'trigger');
-  const lead = flow.nodes.find((n) => n.type === 'lead');
+/** Só o nome, a situação e os números. Como o fluxo começa e o que faz se vê ao abrir. */
+function FlowRow({ flow }: { flow: FlowListItem }) {
   return (
     <li>
       <Link
         href={`/flows/${flow.id}`}
         className="flex flex-col gap-3 rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surface)] p-4 outline-none transition-colors hover:border-[var(--flow-lead-border)]! focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between"
       >
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-[15px] font-semibold">{flow.name}</h3>
-            <LiveBadge flow={flow} />
-          </div>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-            {trigger && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-[2px]" style={{ background: BLOCK_COLOR.trigger }} aria-hidden />
-                {blockTitle({ ...trigger, data: { ...trigger.data, label: undefined } })}
-                {trigger.data.accountId && names.account(trigger.data.accountId) ? ` · ${names.account(trigger.data.accountId)}` : ''}
-              </span>
-            )}
-            {lead && names.stage(lead.data.stageId) && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-[2px]" style={{ background: BLOCK_COLOR.lead }} aria-hidden />
-                Lead em {names.stage(lead.data.stageId)}
-              </span>
-            )}
-            <span>Mudou em {formatDateTimePt(flow.updated_at)}</span>
-          </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="min-w-0 text-[15px] font-semibold break-words">{flow.name}</h3>
+          <LiveBadge flow={flow} />
         </div>
         <dl className="flex flex-none gap-4">
           <Number label="Entraram" value={flow.started} />
@@ -109,7 +88,7 @@ export function FlowList() {
       ) : (
         <ul className="space-y-3">
           {flows.map((f) => (
-            <FlowRow key={f.id} flow={f} names={ctx.names} />
+            <FlowRow key={f.id} flow={f} />
           ))}
         </ul>
       )}
