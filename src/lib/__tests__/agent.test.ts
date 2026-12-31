@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { systemPrompt, turnPrompt } from '@/lib/agent/prompt';
-import { isUrgent, readReply, unsafe, wantsPerson } from '@/lib/agent/rules';
+import { isUrgent, onlyEagle, readReply, unsafe, wantsPerson } from '@/lib/agent/rules';
 import { bubbles, typingMs } from '@/lib/agent/typing';
 import { AgentFailed, askInTest } from '@/lib/agent/settings';
 import { NO_NOTES, type AgentReply } from '@/lib/agent/types';
@@ -262,5 +262,17 @@ describe('botão Testar', () => {
   });
   it('sem base não chama a IA', async () => {
     await expect(askInTest({ ...turn, base: ' ' }, [])).rejects.toThrow('base aprovada');
+  });
+});
+
+describe('emoji', () => {
+  it.each([
+    ['Que bom! 😊', 'Que bom!'], ['Combinado 🦅', 'Combinado 🦅'], ['Oi 👋🏽, tudo bem ❤️?', 'Oi, tudo bem?'], ['Família 👨‍👩‍👧 e 🇧🇷 aqui', 'Família e aqui'],
+    ['Sábado 🦅 ou domingo ✨?', 'Sábado 🦅 ou domingo?'], ['1️⃣ Sábado, 16/01', '1 Sábado, 16/01'], ['Marca® de R$ 500 (5 ml) às 9h', 'Marca® de R$ 500 (5 ml) às 9h'], ['👍', '🦅'],
+  ])('“%s” sai como “%s”', (from, to) => expect(onlyEagle(from)).toBe(to));
+  it('vale para as mensagens e os botões que a IA escreve, e ela é avisada', () => {
+    const written = JSON.stringify({ acao: 'responder', mensagens: ['Que bom! 😊', 'Quer marcar? 🦅'], botoes: ['Sim ✅'], area: '', dia: '', horario: '' });
+    expect(readReply(written, BASE, ALL)).toMatchObject({ texts: ['Que bom!', 'Quer marcar? 🦅'], buttons: ['Sim'] });
+    expect(systemPrompt(BASE, ALL)).toContain('sempre a águia 🦅: nenhum outro');
   });
 });

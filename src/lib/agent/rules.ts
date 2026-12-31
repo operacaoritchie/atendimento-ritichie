@@ -77,6 +77,14 @@ export const REPLY_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+const EMOJI = /\p{RI}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*|\uFE0F?\u20E3/gu;
+/** O emoji da marca é a águia. Se a IA usar outro, a mensagem sai sem ele. */
+export function onlyEagle(text: string): string {
+  const kept = text.replace(EMOJI, (e) => (e.startsWith('🦅') ? '🦅' : /[©®™]/.test(e) ? e : ''));
+  if (kept === text) return text;
+  return kept.replace(/ +([.,!?;:])/g, '$1').replace(/ {2,}/g, ' ').replace(/^ +| +$/gm, '').trim() || '🦅';
+}
+
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
 
 /** Lê e confere a resposta da IA. Lança com o motivo quando ela não pode ser usada. */
@@ -101,9 +109,9 @@ export function readReply(raw: string, base: string, can: AgentCan): AgentReply 
     time: hoursIn(time).length && hoursIn(time).every((h) => hours.has(h)) ? time : '',
   };
   if (exit) return { exit, texts: [], buttons: [], notes };
-  const texts = bubbles(Array.isArray(v.mensagens) ? v.mensagens.filter((m): m is string => typeof m === 'string') : []);
+  const texts = bubbles(Array.isArray(v.mensagens) ? v.mensagens.filter((m): m is string => typeof m === 'string').map(onlyEagle) : []);
   if (!texts.length) throw new Error('A IA não escreveu a resposta.');
-  const titles = can.buttons && Array.isArray(v.botoes) ? [...new Set(v.botoes.map((b) => clean(b, 60)).filter((b) => b && b.length <= BUTTON_MAX))].slice(0, MAX_BUTTONS) : [];
+  const titles = can.buttons && Array.isArray(v.botoes) ? [...new Set(v.botoes.map((b) => clean(typeof b === 'string' ? onlyEagle(b) : b, 60)).filter((b) => b && b.length <= BUTTON_MAX))].slice(0, MAX_BUTTONS) : [];
   const reason = unsafe([...texts, ...titles].join('\n'), base);
   if (reason) throw new Error(reason);
   return { exit: null, texts, buttons: titles, notes };
