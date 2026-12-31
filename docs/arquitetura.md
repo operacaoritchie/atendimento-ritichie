@@ -57,7 +57,7 @@ A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que 
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 51 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 52 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
@@ -73,7 +73,8 @@ Tudo está em `supabase/migrations/`, em 51 arquivos, para rodar em ordem.
 | `flows`, `flow_versions` | O desenho que está sendo editado e cada versão publicada. O que roda é a versão publicada |
 | `flow_people`, `flow_sessions` | Quem passou por um fluxo (respostas, etiquetas, pausa do robô) e em que bloco está. Só pelas funções do banco |
 | `flow_events`, `flow_inbound` | O que aconteceu em cada bloco e os avisos já tratados (7 dias), para não repetir |
-| `agent_settings`, `agent_replies` | Agente de IA: ligado e limite do mês, em uma linha só; e cada resposta, com o custo. Só administrador lê |
+| `flow_bridges` | A passagem do Instagram para o WhatsApp: um código por botão enviado, que vale uma vez e por 24 horas. Só pelas funções do banco. Veja [`agente-de-ia.md`](agente-de-ia.md#do-instagram-para-o-whatsapp) |
+| `agent_settings`, `agent_replies` | Agente de IA: ligado, por onde atende e limite do mês, em uma linha só; e cada resposta, com o custo. Só administrador lê |
 | `flow_template_sends` | Contagem dos modelos que os fluxos mandaram, para os limites (30 dias, sem nome nem texto). Só pelas funções do banco |
 | `whatsapp_template_drafts` | Rascunhos de modelo do WhatsApp, até irem para a Meta. Só administrador |
 | `crm_goals` | Metas do mês |

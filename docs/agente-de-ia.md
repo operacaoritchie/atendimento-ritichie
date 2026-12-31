@@ -46,11 +46,54 @@ São três portas. Quem decide por qual delas o agente fala é o **lugar do bloc
 
 ### Do Instagram para o WhatsApp
 
+A passagem é do bloco **Continuar no WhatsApp**, que já existia. O agente só foi ligado a ela:
+
+```
+INSTAGRAM  palavra no Direct, comentário ou clique no anúncio
+   |
+   v
+"Continuar no WhatsApp"   sorteia um código, grava em flow_bridges e manda o botão
+   |                      (texto pronto + código no link wa.me)
+   |-- não chegou no prazo do bloco --> saída "Não chegou" (lembrete, equipe ou fim)
+   v
+WHATSAPP   a pessoa manda a mensagem pronta
+   |
+   v
+flow_bridge_claim   confere o código, encerra a espera no Instagram e junta as duas conversas no mesmo card
+   |
+   v
+arrive()            continua o MESMO fluxo pela saída "Chegou", com as respostas do Instagram
+   |
+   v
+Agente de IA        porta "arrival": precisa da chave "Botão do Instagram"
+```
+
+| Como a pessoa chega | O que acontece |
+|---|---|
+| Com o código | Continua o fluxo. O código vale mais que o fluxo em que ela estiver no WhatsApp |
+| Com o código, pela segunda vez | Nada: a conversa dela já continuou |
+| Com código vencido (24 horas), usado por outra pessoa ou de um fluxo que saiu do ar | O robô **não responde**; a mensagem fica na lista de conversas para a equipe |
+| Sem o código, e o texto é a palavra de outro fluxo do WhatsApp | Entra nesse outro fluxo |
+| Sem o código, mas com o telefone que deixou no Instagram | O robô pergunta se foi ela e, com o sim, continua |
+| Com a equipe já atendendo no Instagram | O robô não fala; a equipe é avisada de que ela chegou |
+
 - Na chegada, o agente sabe que a pessoa veio do Instagram e recebe como anotado a área, o dia e o horário que ela já escolheu lá. Ele não vê o código da mensagem pronta. A conversa do Instagram em si não é levada.
 - Quem **só comentou** pode receber uma única mensagem até responder (regra da Meta): a resposta do agente vai inteira nela.
 - Quem está conversando com o agente e comenta em outro post não perde a conversa.
 - No Instagram não aparece "digitando…". A pausa entre as mensagens é a mesma.
 - **Criar fluxo**, com uma conta do Instagram, tem um modelo pronto para cada caso: **IA no WhatsApp** e **IA no Instagram**. Nascem em rascunho; faltam a base aprovada e o número.
+
+### Dois fluxos com a mesma palavra
+
+Só um responde. A ordem está em `findEntry` (`src/lib/flows/match.ts`): clique em anúncio, depois palavra, depois primeira mensagem, depois qualquer mensagem. No mesmo tipo de começo, ganha o fluxo **publicado há mais tempo** (`published_at`, que muda a cada publicação). Comentário em post marcado e anúncio escolhido ganham dos que valem para todos. A conferência avisa da disputa, mas não impede.
+
+Para **trocar** um fluxo que está no ar por outro com a mesma palavra, sem ninguém ficar sem resposta:
+
+1. Ligue a chave da porta na tela do agente. Sem ela, o fluxo novo não começa.
+2. Publique o novo. O antigo continua respondendo, porque foi publicado antes.
+3. Tire o antigo do ar. A partir daí, responde o novo.
+
+Tirar um fluxo do ar encerra quem está no meio dele e os códigos dos botões que ele mandou nas últimas 24 horas. Escolha uma hora sem ninguém no meio. O desenho continua salvo, e dá para publicar de novo; se o rascunho tiver mudanças, elas entram junto.
 
 A palavra em uso e a base com preços e datas ficam no fluxo, dentro do CRM. Não vão para o código nem para este documento.
 
@@ -97,7 +140,21 @@ O agente **não tem como** apagar card, marcar ganho ou perdido, nem confirmar p
 | `src/lib/server/flows.ts` | Liga tudo ao motor: `respond`, `returnToRobot` e `runDue` |
 | `src/lib/flows/run.ts` | O passo do agente no motor (`case 'agent'`) |
 | `src/lib/flows/agent-at.ts` | Em que canal o agente conversa e de quais chaves o fluxo precisa |
+| `src/lib/flows/bridge.ts` | O código, o texto pronto do botão e as marcas de quem veio do Instagram ou de um comentário |
+| `src/lib/flows/match.ts` | Qual fluxo começa com cada mensagem, comentário ou anúncio |
 | `src/lib/flows/validate.ts` | O que impede de publicar |
+
+Em `agent-at.ts`, a **posição do bloco** vira porta, e tudo o mais pergunta a ele:
+
+| Função | Responde | Quem usa |
+|---|---|---|
+| `placesOf` | Se cada bloco fica antes (`direct`) ou depois (`arrival`) da passagem | As outras e a conferência |
+| `doorsOf` | Todas as portas de que o fluxo precisa para **começar** | `openFlows`, antes de escolher o fluxo |
+| `doorNow` | A porta por onde o agente fala **agora** | Cada resposta, leitura de arquivo e "Devolver ao robô" |
+| `agentHere` | Qual agente atende a pessoa neste canal | Motor, servidor e botão Testar |
+| `onlyExactWord` | Se o fluxo só começa por palavra exata | Recomeço pela palavra e conferência |
+
+Quem decide se a porta está aberta é o banco (`agent_may_reply`), não a tela nem o servidor.
 
 O motor não conhece a IA: ele pede a resposta por `deps.agent`. Nas conversas quem responde é `liveAgent`; no botão Testar, `askInTest`. Sem ninguém ali (o ensaio pelo assistente MCP, por exemplo), o bloco segue para a equipe.
 
@@ -176,9 +233,11 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. Nas 
 | `agent_replies` | Cada pedido à IA e cada áudio: origem, ação, resposta, erro e custo |
 | `agent_may_reply`, `agent_log`, `agent_test_restart`, `flow_last_session` | Só para o servidor, com o segredo do webhook |
 | `agent_status`, `agent_log_test` | Para a tela, só administrador |
+| `flow_bridges` | Um código por botão enviado: de quem é, de qual fluxo, por quem foi usado. Vale uma vez e por 24 horas |
+| `flow_bridge_open`, `flow_bridge_link`, `flow_bridge_find`, `flow_bridge_claim`, `flow_bridge_refuse` | A passagem do Instagram para o WhatsApp. Só para o servidor, com o segredo do webhook |
 | `private.agent_forget` | Limpeza diária da memória das conversas, na tarefa `limpar-memoria-do-agente` |
 
-As duas tabelas têm RLS e só o administrador lê. Ninguém grava em `agent_replies` direto. Ao chegar no limite, `agent_record` desliga o agente na mesma operação e a equipe recebe um aviso no celular, uma vez.
+As duas tabelas do agente têm RLS e só o administrador lê. `flow_bridges` ninguém lê pela tela. Ninguém grava em `agent_replies` direto. Ao chegar no limite, `agent_record` desliga o agente na mesma operação e a equipe recebe um aviso no celular, uma vez.
 
 Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql`, `20261231190000_agent_forget.sql` e `20261231200000_agent_channels.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
 
@@ -218,7 +277,9 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 
 - **Áudio** depende de crédito de IA na Vercel. Sem crédito, ele pede para a pessoa escrever; na segunda vez, chama a equipe.
 - Não lê vídeo.
-- Instagram e chegada pelo botão: testados com respostas simuladas, ainda não em celular de verdade. Inclui foto e áudio mandados no Direct.
+- **Chegada pelo botão:** a primeira conversa de verdade, em 31/12/2026, passou do Instagram para o WhatsApp pelo código e teve resposta da IA. O caminho até a reserva ainda não foi visto de ponta a ponta.
+- **IA dentro do Instagram:** testada só com respostas simuladas. Inclui foto e áudio mandados no Direct.
+- Quem recebe o botão e não vai ao WhatsApp só vira card se o fluxo tiver um bloco **Lead no Zerncrm** antes da passagem ou na saída **Não chegou**.
 - A trava por etapa do card só vale no botão Testar.
 - O custo é estimado pelos preços do código. Se outro modelo responder no lugar, é aproximado.
 - Ainda não conferidos em celular de verdade: áudio (falta crédito), foto e PDF, e a pausa quando a equipe manda mídia.
