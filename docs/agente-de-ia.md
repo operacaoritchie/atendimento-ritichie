@@ -2,7 +2,7 @@
 
 Atualizado em 31/12/2026. Descreve o que está em `main`. O uso no dia a dia está em [`funcionalidades.md`](funcionalidades.md#flows-flows-só-administrador); o resto do sistema, em [`arquitetura.md`](arquitetura.md).
 
-O Agente de IA é **um bloco dos Flows**, não um sistema à parte. Ele conduz a conversa no lugar de vários blocos (tira dúvidas, explica valores, combina dia e horário, oferece a reserva) e devolve a conversa para o fluxo por uma das saídas. Card, etiqueta, aviso para a equipe e lembrete continuam sendo dos blocos que já existiam.
+O Agente de IA é **um bloco dos Flows**, não um sistema à parte. Ele conduz a conversa no lugar de vários blocos (tira dúvidas, explica valores, combina dia e horário) e devolve a conversa para o fluxo por uma das saídas. Card, etiqueta, aviso para a equipe e lembrete continuam sendo dos blocos que já existiam.
 
 ## O caminho de uma mensagem
 
@@ -105,7 +105,7 @@ A palavra em uso e a base com preços e datas ficam no fluxo, dentro do CRM. Nã
 | Assunto fora da base | Vai para a equipe | IA |
 | "Está caro", "vou pensar", medo | Acolhe, sem pressionar | IA |
 | Pergunta se é robô | Diz que é atendimento automático com IA | IA |
-| Escolheu dia e horário e pediu a reserva | Saída **Quer reservar**. Sem dia ou horário anotado, vai para a equipe | IA e sistema |
+| Escolheu dia e horário (se a base mandar confirmar antes, só depois disso) | Saída **Quer reservar**. Sem dia ou horário anotado, vai para a equipe | IA e sistema |
 | Não pode nas datas | Saída **Só na próxima edição** | IA |
 | Sinal claro de urgência (falta de ar, febre, pus, visão...) | Saída **Urgência**, sem passar pela IA | Sistema |
 | Sinal duvidoso (roxo, inchaço, dor) | Pergunta se foi depois de um procedimento; se foi, **Urgência** | IA |
