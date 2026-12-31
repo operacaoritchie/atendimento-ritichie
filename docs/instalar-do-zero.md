@@ -129,6 +129,7 @@ Depois, mande uma mensagem de um celular seu para o número: o card precisa apar
 
 - **Conversões da Meta:** preencha `profile_id`, `account_id`, `destination_id` e `whatsapp_dataset_id` da tabela `meta_settings` com os ids da sua conta e só então ligue em Integrações.
 - **Assistente de IA (MCP):** siga "Ligar no Supabase" em [`mcp.md`](mcp.md).
+- **Agente de IA:** crie a variável `ANTHROPIC_API_KEY` na Vercel, publique de novo e ligue em **Flows > Agente de IA**. Ouvir áudio também precisa de crédito de IA na Vercel. Veja [`agente-de-ia.md`](agente-de-ia.md).
 - **Notificações no celular:** instale o app na tela inicial e ligue em Integrações.
 
 ## Quando algo falha

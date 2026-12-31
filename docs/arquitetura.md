@@ -1,6 +1,6 @@
 # Zerncrm: arquitetura, banco, segurança e instalação
 
-Atualizado em 30/12/2026. Descreve o que está em `main`. Para o que o sistema faz do ponto de vista de quem usa, veja [`funcionalidades.md`](funcionalidades.md).
+Atualizado em 31/12/2026. Descreve o que está em `main`. Para o que o sistema faz do ponto de vista de quem usa, veja [`funcionalidades.md`](funcionalidades.md).
 
 ## Visão geral
 
@@ -15,7 +15,7 @@ Servidor Next.js          Supabase (Auth, Postgres, Realtime)
 API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários)
 ```
 
-- **As conversas não ficam no banco.** A lista e as mensagens são lidas ao vivo da Zernio pelas rotas `/api/*`, que anexam a chave no servidor. A chave nunca vai ao navegador.
+- **As conversas não ficam no banco**, com uma exceção: as últimas falas de quem conversa com o [Agente de IA](agente-de-ia.md#dados-e-privacidade). A lista e as mensagens são lidas ao vivo da Zernio pelas rotas `/api/*`, que anexam a chave no servidor. A chave nunca vai ao navegador.
 - **O CRM fica no Supabase:** equipe, etapas, leads, notas, histórico, etiquetas, metas, automações, fila de eventos da Meta e o livro-caixa de mensagens (só metadados, sem o texto).
 - **O navegador fala direto com o Supabase** para os dados do CRM. Quem protege esses dados são as regras de acesso por linha (RLS) do banco, não o servidor do app.
 - **A única tarefa agendada é o relógio dos fluxos**, chamado a cada minuto pelo banco. As sincronizações rodam enquanto alguém está com o CRM aberto. Os pontos que recebem chamadas de fora do navegador são quatro: o webhook da Zernio, o áudio das ligações, o relógio dos fluxos e o servidor MCP (`/api/mcp`).
@@ -24,8 +24,8 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 
 | Pasta | O que tem |
 |---|---|
-| `src/app` | Páginas (`/`, `/pipeline`, `/contatos`, `/resultados`, `/settings`, `/settings/funil`, `/flows`, `/team`, `/login`, `/pending`) e rotas de `/api` |
-| `src/components` | Componentes por área: `conversation-list`, `thread`, `composer`, `pipeline`, `contacts`, `results`, `funnel`, `flows`, `mcp`, `team`, `meta`, `usage`, `ui` |
+| `src/app` | Páginas (`/`, `/pipeline`, `/contatos`, `/resultados`, `/settings`, `/settings/funil`, `/flows`, `/flows/agente`, `/team`, `/login`, `/pending`) e rotas de `/api` |
+| `src/components` | Componentes por área: `conversation-list`, `thread`, `composer`, `pipeline`, `contacts`, `results`, `funnel`, `flows`, `agent`, `mcp`, `team`, `meta`, `usage`, `ui` |
 | `src/hooks` | Acesso a dados com TanStack Query (`useCrm`, `useMeta`, `useUsage`, `useConversations`...) |
 | `src/lib` | Regras puras, sem tela e sem rede (permissões, Radar, janela grátis, metas, automações, eventos da Meta, formatação). É onde estão quase todos os testes |
 | `src/lib/server` | Código só de servidor: cliente da Zernio, guardas de permissão, push |
@@ -57,7 +57,7 @@ A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que 
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 47 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 50 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|
@@ -73,6 +73,7 @@ Tudo está em `supabase/migrations/`, em 47 arquivos, para rodar em ordem.
 | `flows`, `flow_versions` | O desenho que está sendo editado e cada versão publicada. O que roda é a versão publicada |
 | `flow_people`, `flow_sessions` | Quem passou por um fluxo (respostas, etiquetas, pausa do robô) e em que bloco está. Só pelas funções do banco |
 | `flow_events`, `flow_inbound` | O que aconteceu em cada bloco e os avisos já tratados (7 dias), para não repetir |
+| `agent_settings`, `agent_replies` | Agente de IA: ligado e limite do mês, em uma linha só; e cada resposta, com o custo. Só administrador lê |
 | `flow_template_sends` | Contagem dos modelos que os fluxos mandaram, para os limites (30 dias, sem nome nem texto). Só pelas funções do banco |
 | `whatsapp_template_drafts` | Rascunhos de modelo do WhatsApp, até irem para a Meta. Só administrador |
 | `crm_goals` | Metas do mês |
@@ -116,7 +117,7 @@ Revogar o acesso de alguém pode levar até 15 segundos para valer no middleware
 - **Fila dos fluxos:** quando a Zernio recusa por excesso (429, ou o limite por hora da Meta), o motor para naquele bloco com `FlowBusy` e a conversa espera em `flow_sessions` (`waiting = 'time'`, com `fila_em` e `fila_desde` em `vars`). O relógio de cada minuto (`drainDue`) atende em turmas de 25 por até 45 segundos e continua da mesma parte, sem repetir a que já saiu. Desiste depois de 12 horas.
 - **Fluxos:** o motor (`src/lib/flows`) não conhece banco nem rede e é o mesmo do botão Testar. No servidor, `flow_begin` prende uma pessoa por vez e `flow_commit` grava o resultado de uma vez; as duas exigem o `PUSH_WEBHOOK_TOKEN`. Antes de mandar um modelo, `flow_may_message` confere quem pediu para sair, a lista de bloqueio e os limites; sem conseguir conferir, não envia.
 - **Telefone digitado não é confirmado.** Só o número da própria conversa do WhatsApp junta a pessoa a um card que já existe ou tira alguém da lista de bloqueio.
-- **Agente de IA:** o motor pede a resposta por `deps.agent`. No servidor, quem responde é `src/lib/server/agent-live.ts`: antes de cada rodada, `agent_may_reply` confere no banco se o agente está ligado, se a conversa é do WhatsApp e se o mês está dentro do limite. Sem isso, os fluxos com agente somem da lista e os outros atendem como sempre. Cada pedido à IA vai para `agent_replies` (`agent_log`); se o registro falhar, a resposta não sai. No limite, o banco desliga o agente e a equipe recebe um push. O que a pessoa escreveu não é copiado para o registro. Foto e PDF são baixados na hora por `src/lib/server/agent-files.ts` (o tipo vem do conteúdo; a chave da Zernio só vai para a Zernio), seguem para a IA e não são guardados. Áudio passa por `src/lib/server/transcribe.ts`, que usa a identidade do próprio deploy na Vercel (sem chave) e só provedor que não treina com o que recebe. As regras que não dependem da IA ficam em `src/lib/agent/rules.ts`; a chamada e a chave, em `src/lib/server/agent.ts`.
+- **Agente de IA** (completo em [`agente-de-ia.md`](agente-de-ia.md)): o motor pede a resposta por `deps.agent`. No servidor, quem responde é `src/lib/server/agent-live.ts`: antes de cada rodada, `agent_may_reply` confere no banco se o agente está ligado, se a conversa é do WhatsApp e se o mês está dentro do limite. Sem isso, os fluxos com agente somem da lista e os outros atendem como sempre. Cada pedido à IA vai para `agent_replies` (`agent_log`); se o registro falhar, a resposta não sai. No limite, o banco desliga o agente e a equipe recebe um push. O que a pessoa escreveu não é copiado para o registro. Foto e PDF são baixados na hora por `src/lib/server/agent-files.ts` (o tipo vem do conteúdo; a chave da Zernio só vai para a Zernio), seguem para a IA e não são guardados. Áudio passa por `src/lib/server/transcribe.ts`, que usa a identidade do próprio deploy na Vercel (sem chave) e só provedor que não treina com o que recebe. As regras que não dependem da IA ficam em `src/lib/agent/rules.ts`; a chamada e a chave, em `src/lib/server/agent.ts`.
 - **Editar e publicar fluxos** é só do administrador (regra do banco). Salvar e publicar conferem a revisão, então ninguém grava por cima da mudança de outra pessoa.
 - **Opções no WhatsApp:** o toque é reconhecido pelo código da opção (`interactiveId`), não pelo texto.
 - **Cabeçalhos** em todas as respostas (`next.config.ts`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy` com `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` e `Permissions-Policy` (câmera, pagamento e USB desligados; microfone e localização só para o próprio app).
@@ -134,7 +135,7 @@ Limites conhecidos:
 
 ## Testes e CI
 
-- `npm test` roda o vitest (1.156 testes em 82 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
+- `npm test` roda o vitest (1.373 testes em 90 arquivos na data deste documento). Quase todos são de regras puras em `src/lib`.
 - **Testes de permissão:**
   - `server-access.test.ts`: as guardas (login, aprovação, enviar, canal, só os próprios leads).
   - `middleware.test.ts`: o que fica aberto, o que responde 401 e 403, e a aprovação guardada por 15 s.

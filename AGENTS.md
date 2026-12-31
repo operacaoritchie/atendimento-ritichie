@@ -8,7 +8,7 @@ Siga [`docs/instalar-do-zero.md`](docs/instalar-do-zero.md) na ordem, com a conf
 
 ## Antes de mudar o código
 
-- Leia [`docs/arquitetura.md`](docs/arquitetura.md) (banco, permissões, segurança) e [`docs/funcionalidades.md`](docs/funcionalidades.md).
+- Leia [`docs/arquitetura.md`](docs/arquitetura.md) (banco, permissões, segurança) e [`docs/funcionalidades.md`](docs/funcionalidades.md). Para mexer no Agente de IA, também [`docs/agente-de-ia.md`](docs/agente-de-ia.md).
 - Rode `npm run typecheck && npm run lint && npm test` antes de enviar. O CI roda o mesmo, mais o build.
 - **Push em `main` publica em produção.** Trabalhe em outra branch e peça autorização antes de juntar.
 

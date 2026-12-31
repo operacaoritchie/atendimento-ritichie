@@ -11,6 +11,7 @@ Fork do [Unified Inbox](https://github.com/zernio-dev/unified-inbox) (MIT). O or
 - **Conversas** (`/`): WhatsApp e Instagram (Direct) no estilo do WhatsApp, com templates, mensagens interativas, áudio, anexos, reações, busca e painel do lead ao lado.
 - **Pipeline** (`/pipeline`): kanban com etapas configuráveis, valor do negócio, motivo de ganho e perda, próxima ação, data marcada (call, reunião, evento), etiquetas, filtros e o **Radar** (lead esperando resposta ou esfriando).
 - **Flows** (`/flows`): respostas automáticas montadas com blocos, no Instagram e no WhatsApp, com botões e listas de tocar, respostas no card do lead, teste, publicação e números por bloco. A aba **Modelos** cria e acompanha os modelos do WhatsApp, inclusive os da biblioteca da Meta.
+- **Agente de IA** (`/flows/agente`): bloco dos fluxos que conversa no WhatsApp usando só a base aprovada, com limite de gasto e passagem para a equipe. Veja [`docs/agente-de-ia.md`](docs/agente-de-ia.md).
 - **Contatos** (`/contatos`): todos os leads em tabela, com busca, filtros, ordenação e ações em lote (etiqueta e responsável; o administrador também exclui).
 - **Dashboard** (`/resultados`): leads, conversão por etapa, tempo de primeira resposta, engajamento, perdas, campanhas, responsáveis, consumo de mensagens e **metas do mês** com nome, etapa e responsável livres.
 - **Funil e automações** (`/settings/funil`): etapas, etiquetas, tipos de data e **automações por origem** (todo lead que chega por um canal ganha etiqueta e responsável).
