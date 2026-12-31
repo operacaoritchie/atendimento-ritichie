@@ -4,8 +4,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const now = () => new Date().toISOString();
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
-const FILES = new Set(['image', 'sticker', 'document', 'file']);
-/** Foto, figurinha e documento de uma mensagem. Áudio, vídeo e publicação compartilhada ficam de fora. */
+const FILES = new Set(['image', 'sticker', 'document', 'file', 'audio']);
+/** Foto, figurinha, documento e áudio de uma mensagem. Vídeo e publicação compartilhada ficam de fora. */
 export const filesOf = (attachments: unknown): InboundFile[] =>
   (Array.isArray(attachments) ? attachments.map(obj) : []).filter((f) => FILES.has(str(f.type))).map((f) => ({ type: str(f.type), url: str(f.url) }));
 

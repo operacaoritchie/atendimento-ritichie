@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ zernioFetch: vi.fn(), outside: vi.fn(), pushToTeam: vi.fn(), askAgent: vi.fn(), hasAgentKey: vi.fn() }));
+const m = vi.hoisted(() => ({ zernioFetch: vi.fn(), outside: vi.fn(), pushToTeam: vi.fn(), askAgent: vi.fn(), hasAgentKey: vi.fn(), oidc: vi.fn() }));
+vi.mock('@vercel/oidc', () => ({ getVercelOidcToken: m.oidc }));
 vi.mock('@/lib/server/zernio', () => ({ zernioFetch: m.zernioFetch, fetchWithTimeout: m.outside }));
 vi.mock('@/lib/server/push-team', () => ({ pushToTeam: m.pushToTeam }));
 vi.mock('@/lib/server/agent', () => ({ askAgent: m.askAgent, hasAgentKey: m.hasAgentKey }));
@@ -166,7 +167,7 @@ describe('foto e PDF', () => {
   const PDF = Buffer.from('%PDF-1.7 laudo');
   const path = (id: string) => `/api/v1/whatsapp/media/${id}`;
   const photo = (id = 'a', over: Partial<FlowInbound> = {}) => event('', { media: true, at: AT, files: [{ type: 'image', url: path(id) }], ...over });
-  const listed = (at: string, id: string, message = '') => ({ direction: 'incoming', message, createdAt: at, attachments: [{ type: 'image', url: path(id) }] });
+  const listed = (at: string, id: string, type = 'image') => ({ direction: 'incoming', message: '', createdAt: at, attachments: [{ type, url: path(id) }] });
   const serve = (files: Record<string, Buffer>, messages: object[] = []) =>
     m.zernioFetch.mockImplementation(async (p: string, init?: { method?: string }) => {
       if (init?.method === 'POST') return Response.json({});
@@ -211,7 +212,7 @@ describe('foto e PDF', () => {
     expect(sent().at(-1)).toBe('Ligue 192.');
   });
   it.each([
-    ['outro tipo de arquivo', { a: Buffer.from('PK word') }, 'só lê foto e PDF'],
+    ['outro tipo de arquivo', { a: Buffer.from('PK word') }, 'só lê foto, PDF e áudio'],
     ['arquivo grande demais', { a: Buffer.concat([JPG, Buffer.alloc(7 * 1024 * 1024)]) }, 'grande demais'],
     ['arquivo que não abre', {}, 'abrir o arquivo'],
   ])('%s: a equipe assume, e o motivo fica no registro', async (_name, files, why) => {
@@ -231,11 +232,140 @@ describe('foto e PDF', () => {
     expect(m.zernioFetch.mock.calls.filter(([p, init]) => !(init as { method?: string })?.method && !(p as string).includes('/messages?'))).toEqual([]);
     expect(m.outside.mock.calls.map(([url]) => url)).toEqual(['https://zernio.com.golpe.com/api/v1/whatsapp/media/a', 'https://zernio.com/api/v1/accounts']);
   });
-  it('áudio: pede para escrever sem dizer que não vê foto; na segunda vez, a equipe', async () => {
-    const audio = () => event('', { media: true });
+  it('vídeo: pede para escrever; na segunda vez, a equipe', async () => {
+    const video = () => event('', { media: true });
     const x = db({ session: session('q') });
-    expect(await handleInbound(x.db, 'tk', audio())).toBe('asked_text');
-    expect(sent()).toEqual(['Não consigo ouvir áudio nem ver vídeo por aqui. Pode escrever?']);
-    expect(await handleInbound(db({ session: session('q', { pediu_texto_em: '2026-12-31T10:00:00.000Z' }) }).db, 'tk', audio())).toBe('handoff');
+    expect(await handleInbound(x.db, 'tk', video())).toBe('asked_text');
+    expect(sent()).toEqual(['Não consigo abrir isso por aqui. Pode escrever?']);
+    expect(await handleInbound(db({ session: session('q', { pediu_texto_em: '2026-12-31T10:00:00.000Z' }) }).db, 'tk', video())).toBe('handoff');
+  });
+
+  describe('áudio', () => {
+    /** Começo e última página de um áudio do WhatsApp, com a duração pedida. */
+    const ogg = (seconds: number, extra = '') => {
+      const page = Buffer.alloc(27);
+      page.write('OggS');
+      page.writeBigInt64LE(BigInt(seconds * 48_000), 6);
+      return Buffer.concat([Buffer.from('OggS-inicio'), Buffer.from(extra), page]);
+    };
+    const audio = (id = 'a', over: Partial<FlowInbound> = {}) => photo(id, { files: [{ type: 'audio', url: path(id) }], ...over });
+    const gateway = vi.spyOn(globalThis, 'fetch');
+    /** O que a transcrição devolve, na ordem dos áudios. */
+    const hears = (...texts: string[]) => {
+      gateway.mockReset();
+      for (const text of texts) gateway.mockResolvedValueOnce(Response.json({ text, durationInSeconds: 60 }));
+    };
+    const refuses = (status: number) => { gateway.mockReset(); gateway.mockImplementation(async () => new Response('{}', { status })); };
+    beforeEach(() => { m.oidc.mockResolvedValue('identidade'); serve({ a: ogg(60) }); });
+    afterAll(() => gateway.mockRestore());
+
+    it('vira texto e o agente responde, logo depois da abertura ou no meio', async () => {
+      for (const at of ['q', 'ia']) {
+        m.askAgent.mockClear();
+        hears('Quanto custa?');
+        const x = db({ session: session(at) });
+        expect(await handleInbound(x.db, 'tk', audio())).toBe('resumed');
+        const [url, init] = gateway.mock.calls[0];
+        expect(url).toBe('https://ai-gateway.vercel.sh/v4/ai/transcription-model');
+        expect(init!.headers).toMatchObject({ Authorization: 'Bearer identidade' });
+        expect(JSON.parse(init!.body as string)).toEqual({ audio: ogg(60).toString('base64'), mediaType: 'audio/ogg', providerOptions: { gateway: { disallowPromptTraining: true } } });
+        expect(asked().files).toEqual([]);
+        expect(asked().lines.at(-1)!.text).toBe('[áudio] Quanto custa?');
+        expect(sent()).toContain('O preço é R$ 500.');
+        const logs = x.called('agent_log').map((c) => c.p_data as unknown as { action: string; reply: string; usd: number });
+        expect(logs.map((l) => l.action)).toEqual(['audio', 'responder']);
+        expect(logs[0]).toMatchObject({ reply: 'Áudio de 60 segundos.', error: null });
+        expect(logs[0].usd).toBeCloseTo(0.0035, 4);
+        // No registro não entra o que a pessoa falou; o áudio não fica em lugar nenhum.
+        expect(JSON.stringify(logs)).not.toContain('Quanto custa');
+        expect(JSON.stringify([x.result(), logs])).not.toMatch(new RegExp(`whatsapp/media|${ogg(60).toString('base64').slice(0, 20)}`));
+      }
+    });
+    it('vários áudios seguidos têm uma resposta só', async () => {
+      serve({ a: ogg(10), b: ogg(20, 'x') }, [listed('2026-12-31T12:00:12.000Z', 'b', 'audio'), listed('2026-12-31T12:00:10.000Z', 'a', 'audio')]);
+      hears('Oi', 'Quanto custa?');
+      const x = db({ session: session('ia') });
+      await handleInbound(x.db, 'tk', audio());
+      expect(asked().lines.at(-1)!.text).toBe('[áudio] Oi [áudio] Quanto custa?');
+      expect(await handleInbound(db({ session: session('ia', x.result().session.vars) }).db, 'tk', audio('b', { at: '2026-12-31T12:00:12.000Z' }))).toBe('still_waiting');
+      expect(gateway).toHaveBeenCalledTimes(2);
+      expect(m.askAgent).toHaveBeenCalledTimes(1);
+    });
+    it.each([['Estou com falta de ar.', 'Ligue 192.'], ['Quero falar com uma atendente.', 'Chamei a equipe.']])('“%s” é conferido antes da IA', async (said, answer) => {
+      hears(said);
+      await handleInbound(db({ session: session('ia') }).db, 'tk', audio());
+      expect(m.askAgent).not.toHaveBeenCalled();
+      expect(sent()).toEqual([answer]);
+    });
+    it('“Parar.” dito em áudio vale como escrito', async () => {
+      hears('Parar.');
+      const x = db({ session: session('ia') });
+      expect(await handleInbound(x.db, 'tk', audio())).toBe('opted_out');
+      expect(x.result()).toMatchObject({ optedOut: true, session: { status: 'done' } });
+      expect(m.askAgent).not.toHaveBeenCalled();
+    });
+    it('urgência na legenda não espera a transcrição', async () => {
+      hears();
+      await handleInbound(db({ session: session('ia') }).db, 'tk', audio('a', { media: undefined, text: 'estou com falta de ar' }));
+      expect(sent()).toEqual(['Ligue 192.']);
+      expect(gateway).not.toHaveBeenCalled();
+    });
+    it.each([['não deu para entender', () => hears('')], ['sem crédito', () => refuses(402)], ['sem acesso', () => refuses(403)], ['pedidos demais', () => refuses(429)]])('%s: pede para escrever; na segunda vez, a equipe', async (_name, set) => {
+      set();
+      const x = db({ session: session('ia') });
+      expect(await handleInbound(x.db, 'tk', audio())).toBe('asked_text');
+      expect(sent()).toEqual(['Não consegui ouvir o áudio agora. Pode escrever?']);
+      expect(x.called('agent_log')).toMatchObject([{ p_data: { action: 'falha', reply: null, error: expect.any(String) } }]);
+      set();
+      const again = db({ session: session('ia', { ...x.result().session.vars, pediu_texto_em: '2026-12-31T10:00:00.000Z' }) });
+      expect(await handleInbound(again.db, 'tk', audio('a', { at: '2026-12-31T12:05:00.000Z' }))).toBe('handoff');
+      expect(m.pushToTeam).toHaveBeenCalled();
+      expect(m.askAgent).not.toHaveBeenCalled();
+    });
+    it('áudio que não deu para ouvir junto com foto: a IA vê a foto e sabe do áudio', async () => {
+      serve({ a: ogg(10), f: JPG }, [listed('2026-12-31T12:00:11.000Z', 'f')]);
+      refuses(402);
+      await handleInbound(db({ session: session('ia') }).db, 'tk', audio());
+      expect(asked().files).toHaveLength(1);
+      expect(asked().lines.at(-1)!.text).toBe('[mandou uma foto] [áudio que não deu para ouvir]');
+    });
+    it('mais de 3 minutos: a equipe assume, sem pagar a transcrição', async () => {
+      for (const file of [ogg(181), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(3 * 1024 * 1024)])]) {
+        vi.mocked(m.askAgent).mockClear();
+        m.zernioFetch.mockClear();
+        serve({ a: file });
+        hears();
+        const x = db({ session: session('ia') });
+        await handleInbound(x.db, 'tk', audio());
+        expect(gateway).not.toHaveBeenCalled();
+        expect(sent()).toEqual(['Chamei a equipe.']);
+        expect(x.called('agent_log')[0]).toMatchObject({ p_data: { action: 'falha', usd: 0, error: 'O áudio tem mais de 3 minutos.' } });
+      }
+    });
+    it.each([['serviço fora do ar', () => refuses(500)], ['sem resposta', () => { gateway.mockReset(); gateway.mockRejectedValue(new Error('x')); }], ['sem identidade', () => { hears(); m.oidc.mockRejectedValue(new Error('x')); }]])('%s: a equipe assume, com o motivo no registro', async (_name, set) => {
+      set();
+      const x = db({ session: session('ia') });
+      await handleInbound(x.db, 'tk', audio());
+      expect(sent()).toEqual(['Chamei a equipe.']);
+      expect(m.askAgent).not.toHaveBeenCalled();
+      expect(x.called('agent_log')[0]).toMatchObject({ p_data: { action: 'falha', error: expect.stringContaining('transcrição do áudio') } });
+    });
+    it('com o agente desligado no meio, não baixa nem transcreve', async () => {
+      hears();
+      await handleInbound(db({ session: session('ia'), may: 'limit' }).db, 'tk', audio());
+      expect(gateway).not.toHaveBeenCalled();
+      expect(sent()).toEqual(['Chamei a equipe.']);
+    });
+    it('sem registro do gasto, a equipe assume', async () => {
+      hears('Quanto custa?');
+      await handleInbound(db({ session: session('ia'), logFails: true }).db, 'tk', audio());
+      expect(m.askAgent).not.toHaveBeenCalled();
+      expect(sent()).toEqual(['Chamei a equipe.']);
+    });
+    it('fluxo sem agente não ouve áudio', async () => {
+      hears();
+      await handleInbound(db({ flows: [liveFlow] }).db, 'tk', audio());
+      expect(gateway).not.toHaveBeenCalled();
+    });
   });
 });

@@ -233,7 +233,7 @@ export interface FlowInbound {
   shared?: true;
   /** Só áudio, foto, vídeo ou arquivo, sem texto. */
   media?: true;
-  /** Fotos e documentos desta mensagem, com ou sem texto junto. Quem lê é o Agente de IA. */
+  /** Fotos, documentos e áudios desta mensagem, com ou sem texto junto. Quem lê é o Agente de IA. */
   files?: InboundFile[];
   at: string;
   /** Comentário feito durante uma transmissão ao vivo: a resposta no privado só sai enquanto ela está no ar. */

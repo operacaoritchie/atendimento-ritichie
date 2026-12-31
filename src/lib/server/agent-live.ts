@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentLine, AgentReply, AgentTurn } from '@/lib/agent/types';
-import type { FlowGraph, FlowPerson } from '@/lib/flows/types';
+import type { FlowGraph, FlowInbound, FlowPerson } from '@/lib/flows/types';
 import type { PushPayload } from '@/lib/push';
 import { askAgent, hasAgentKey } from '@/lib/server/agent';
-import type { AgentFile } from '@/lib/server/agent-files';
+import { readFiles, type ReadFiles } from '@/lib/server/agent-files';
 import { pushToTeam } from '@/lib/server/push-team';
 
 /**
@@ -59,19 +59,37 @@ export const LIMIT_PUSH: PushPayload = {
   force: true,
 };
 
+/** Grava no registro e, se este gasto chegou ao limite, avisa a equipe do desligamento. Falso: não gravou. */
+async function record(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, row: { action: string; reply: string | null; error: string | null; usd: number }): Promise<boolean> {
+  const { data: stopped, error } = await db.rpc('agent_log', { p_token: token, p_person: person.id, p_flow: flowId, p_data: row });
+  if (error) return false;
+  if (stopped) await pushToTeam(db, token, LIMIT_PUSH).catch((err) => console.error('agente de IA: aviso do limite', err));
+  return true;
+}
+
+/** Lê os arquivos da pessoa, se o agente puder falar com ela. O áudio tem linha própria no registro, só com a duração e o custo. */
+export async function readForAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, event: Pick<FlowInbound, 'files' | 'at' | 'text'>, readUntil: string | undefined): Promise<ReadFiles> {
+  const may = await mayReply(db, token, person);
+  if (may !== 'ok') return { files: [], text: '', said: event.text, until: event.at, audio: null, error: CLOSED[may] ?? CLOSED.off };
+  const read = await readFiles(person, event, readUntil);
+  if (!read.audio && !read.unheard) return read;
+  const seconds = Math.round(read.audio?.seconds ?? 0);
+  const row = { action: read.unheard ? 'falha' : 'audio', reply: read.unheard || !seconds ? null : `Áudio de ${seconds} ${seconds === 1 ? 'segundo' : 'segundos'}.`, error: read.unheard ?? null, usd: read.audio?.usd ?? 0 };
+  return (await record(db, token, person, flowId, row)) ? read : { ...read, error: 'Não foi possível registrar o áudio.' };
+}
+
 /** Uma resposta do agente, com registro e custo. Lança com o motivo quando não há resposta: o fluxo passa para a equipe. */
-export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[], files?: () => Promise<AgentFile[]>): Promise<AgentReply> {
+export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[], read?: Pick<ReadFiles, 'files' | 'error'>): Promise<AgentReply> {
   const may = await mayReply(db, token, person);
   if (may !== 'ok') throw new Error(CLOSED[may] ?? CLOSED.off);
   if (!hasAgentKey()) throw new Error('Falta cadastrar a chave da IA no servidor.');
   if (!turn.base.trim()) throw new Error('A base aprovada do agente está vazia.');
   // Arquivo que não abre também entra no registro, sem custo: é por lá que se vê o motivo.
-  const ask = async () => askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: await files?.() });
-  const { reply, error, usd } = await ask().catch((err: Error) => ({ reply: null, error: err.message, usd: 0 }));
-  const { data: stopped, error: lost } = await db.rpc('agent_log', { p_token: token, p_person: person.id, p_flow: flowId, p_data: logRow(reply, error, usd) });
+  const { reply, error, usd } = read?.error
+    ? { reply: null, error: read.error, usd: 0 }
+    : await askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: read?.files });
   // Sem registro o gasto não seria contado: a resposta não sai.
-  if (lost) throw new Error('Não foi possível registrar a resposta do agente.');
-  if (stopped) await pushToTeam(db, token, LIMIT_PUSH).catch((err) => console.error('agente de IA: aviso do limite', err));
+  if (!(await record(db, token, person, flowId, logRow(reply, error, usd)))) throw new Error('Não foi possível registrar a resposta do agente.');
   if (!reply) throw new Error(error ?? 'A IA não respondeu agora.');
   return reply;
 }

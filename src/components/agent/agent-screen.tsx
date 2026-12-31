@@ -16,7 +16,8 @@ const RULES = [
   'Não envia valor, porcentagem, data ou link que não esteja na base.',
   'Não confirma reserva nem pagamento. Isso é da equipe.',
   'Não diagnostica nem promete resultado. Se perguntarem, diz que é IA.',
-  'Lê foto e PDF no WhatsApp, só para entender o pedido. Exame, receita, documento e comprovante vão para a equipe. Áudio e vídeo ele não lê.',
+  'Lê foto e PDF no WhatsApp, só para entender o pedido. Exame, receita, documento e comprovante vão para a equipe.',
+  'Ouve áudio de até 3 minutos no WhatsApp e responde por escrito. Precisa de crédito de IA na Vercel; sem ele, pede para a pessoa escrever. Vídeo ele não vê.',
   'Não apaga cards nem marca como ganho ou perdido.',
 ];
 
@@ -24,7 +25,7 @@ const card = 'rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surfa
 const warn = 'mt-3 rounded-lg bg-[var(--chat-warning-bg)] px-3 py-2 text-[13px] text-[var(--chat-warning-fg)]';
 const failed = (err: unknown) => void toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.');
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const did = (action: string) => (action === 'responder' ? 'Respondeu' : action === 'falha' ? 'Falhou' : (AGENT_EXITS.find((x) => x.id === action)?.label ?? action));
+const did = (action: string) => (action === 'responder' ? 'Respondeu' : action === 'audio' ? 'Ouviu um áudio' : action === 'falha' ? 'Falhou' : (AGENT_EXITS.find((x) => x.id === action)?.label ?? action));
 
 function Power({ s, ready }: { s: AgentStatus; ready: boolean }) {
   const save = useSaveAgent();

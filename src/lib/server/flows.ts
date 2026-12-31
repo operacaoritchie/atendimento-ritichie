@@ -3,15 +3,16 @@ import { withCountry } from '@/lib/phone';
 import { ASK, ASKING, newCode, readCode, saidYes } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
 import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/lib/flows/match';
-import { AGENT_MEDIA_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
+import { isUrgent, wantsPerson } from '@/lib/agent/rules';
+import { AGENT_MEDIA_REPLY, AUDIO_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
 import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import { type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import { supportsTyping } from '@/lib/capabilities';
 import { teamCallPayload } from '@/lib/push';
-import { gatherFiles, type AgentFile } from '@/lib/server/agent-files';
-import { liveAgent, openFlows, readTalk, restartTest, TALK, usesAgent, writeTalk } from '@/lib/server/agent-live';
+import type { ReadFiles } from '@/lib/server/agent-files';
+import { liveAgent, openFlows, readForAgent, readTalk, restartTest, TALK, usesAgent, writeTalk } from '@/lib/server/agent-live';
 import { pushToTeam } from '@/lib/server/push-team';
 import { zernioFetch } from '@/lib/server/zernio';
 import { buildCtaUrlBody, buildListBody } from '@/lib/whatsapp/interactive';
@@ -39,7 +40,7 @@ const BUSY_TRIES = 45;
 const TIMEOUT_WAITS_MS = [1_000, 3_000, 6_000];
 /** Quando o robô pediu para a pessoa escrever, no lugar do áudio ou da foto. */
 const MEDIA_AT = 'pediu_texto_em';
-/** Até que hora o agente já leu as fotos e os documentos da pessoa. */
+/** Até que hora o agente já leu as fotos, os documentos e os áudios da pessoa. */
 const FILES_AT = 'arquivos_ate';
 const MAX_JUMPS = 5;
 const FOLLOW_TIMEOUT_MS = 8_000;
@@ -128,7 +129,7 @@ const NOT_SENT: Record<string, string> = {
   limit_day: 'Os fluxos chegaram ao limite de 1.500 modelos em 24 horas.',
 };
 
-function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: () => FlowGraph, talk: AgentLine[] = [], files?: () => Promise<AgentFile[]>): FlowDeps {
+function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: () => FlowGraph, talk: AgentLine[] = [], read?: ReadFiles): FlowDeps {
   const conversation = `/v1/inbox/conversations/${encodeURIComponent(person.conversationId)}`;
   const comments = (c: { postId: string }) => `/v1/inbox/comments/${encodeURIComponent(c.postId)}`;
   return {
@@ -142,7 +143,7 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
       const buttons = [...(m.buttons ?? []), ...(m.quickReplies ?? [])].map((b) => b.title);
       if (m.text) talk.push({ from: 'robot', text: m.text, ...(buttons.length ? { buttons } : {}) });
     },
-    agent: (turn) => liveAgent(db, token, person, flow().id, turn, talk, files),
+    agent: (turn) => liveAgent(db, token, person, flow().id, turn, talk, read),
     async typing() {
       if (!supportsTyping(person.platform)) return;
       // É só um agrado: se falhar, a mensagem sai do mesmo jeito.
@@ -221,9 +222,6 @@ function depsFor(db: SupabaseClient, token: string, person: FlowPerson, flow: ()
   };
 }
 
-/** Como a fala entra na conversa que o agente lê: com o aviso do arquivo que veio junto. */
-const spoken = (event: FlowInbound): string => `${(event.files ?? []).map((f) => (f.type === 'image' || f.type === 'sticker' ? '[mandou uma foto] ' : '[mandou um documento] ')).join('')}${event.text}`.trim();
-
 interface Outcome {
   events: FlowEvent[];
   last: FlowRunResult | null;
@@ -237,19 +235,13 @@ async function runAll(
   db: SupabaseClient,
   token: string,
   /** said: o que a pessoa acabou de escrever. Vazio no relógio, que roda sem ela dizer nada. */
-  first: { flow: FlowGraph; person: FlowPerson; vars: Record<string, string>; start: FlowNode | null; started: boolean; said?: string; files?: Pick<FlowInbound, 'files' | 'at'> },
+  first: { flow: FlowGraph; person: FlowPerson; vars: Record<string, string>; start: FlowNode | null; started: boolean; said?: string; read?: ReadFiles },
   flows: FlowGraph[],
 ): Promise<Outcome> {
   let { flow, person, vars, start, started } = first;
   const talk = readTalk(vars[TALK]);
   if (first.said?.trim()) talk.push({ from: 'person', text: first.said });
-  let filesUntil = '';
-  const files = first.files && (async () => {
-    const got = await gatherFiles(first.person, first.files!, first.vars[FILES_AT]);
-    filesUntil = got.until;
-    return got.files;
-  });
-  const deps = depsFor(db, token, person, () => flow, talk, files);
+  const deps = depsFor(db, token, person, () => flow, talk, first.read);
   const events: FlowEvent[] = [];
   let understood = false;
   for (let jump = 0; ; jump++) {
@@ -259,7 +251,7 @@ async function runAll(
     const next = r.goTo && jump < MAX_JUMPS ? flows.find((f) => f.id === r.goTo) : null;
     const entry = next?.nodes.find((n) => n.type === 'trigger');
     if (!next || !entry) {
-      if (r.wait && usesAgent(flow)) Object.assign(r.vars, { [TALK]: writeTalk(talk), ...(filesUntil ? { [FILES_AT]: filesUntil } : {}) });
+      if (r.wait && usesAgent(flow)) r.vars[TALK] = writeTalk(talk);
       return { events, last: r, flow, understood };
     }
     person = { ...person, fields: r.fields, tagIds: r.tagIds };
@@ -368,17 +360,19 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
   let did = 'ignored';
   /** Avisa a equipe sem parar o robô. */
   let tellTeam = false;
+  /** O que a pessoa disse: o texto dela e, com o agente, o que ela falou em áudio. */
+  let text = event.text;
+  const optOut = async (): Promise<string> => {
+    result = { optedOut: true, session: { status: 'done' } };
+    if (!person.optedOut) {
+      await insist(() => depsFor(db, token, person, () => flows[0]).send({ text: STOP_REPLY }))
+        .catch((err) => console.error('flows: confirmação de saída', err));
+    }
+    return (did = 'opted_out');
+  };
   try {
     const said = event.kind === 'message' ? plain(event.text) : '';
-    if (STOP_WORDS.has(said)) {
-      result = { optedOut: true, session: { status: 'done' } };
-      did = 'opted_out';
-      if (!person.optedOut) {
-        await insist(() => depsFor(db, token, person, () => flows[0]).send({ text: STOP_REPLY }))
-          .catch((err) => console.error('flows: confirmação de saída', err));
-      }
-      return did;
-    }
+    if (STOP_WORDS.has(said)) return await optOut();
     if (person.optedOut && BACK_WORDS.has(said)) {
       result = { optedOut: false };
       return (did = 'opted_in');
@@ -449,20 +443,31 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
     if (event.live && entry && session?.flow.id === entry.flow.id) return (did = 'still_waiting');
     // No meio de um fluxo, compartilhar um post ou marcar a conta em um story não responde a pergunta.
     if (session && event.shared) return (did = 'still_waiting');
-    // O agente lê foto e documento. Os que ele já leu junto com o anterior não pedem outra resposta.
+    // O agente lê foto, documento e áudio. Os que ele já leu junto com o anterior não pedem outra resposta.
     const withAgent = !!session && usesAgent(session.flow);
     if (withAgent && event.media && event.files && Date.parse(event.at) <= Date.parse(session.vars[FILES_AT] ?? '')) return (did = 'still_waiting');
+    let read: ReadFiles | undefined;
+    // Urgência e pedido de pessoa na legenda não esperam a leitura do arquivo.
+    if (withAgent && session.waiting === 'reply' && event.files && !isUrgent(event.text) && !wantsPerson(event.text)) {
+      void depsFor(db, token, person, () => session.flow).typing?.();
+      read = await readForAgent(db, token, person, session.flow.id, event, session.vars[FILES_AT]);
+      text = [event.text, read.text].filter(Boolean).join('\n');
+      // “Parar” dito em áudio vale como escrito. A transcrição põe ponto final.
+      if (STOP_WORDS.has(plain(read.text).replace(/[.,!?]/g, ''))) return await optOut();
+    }
+    // Um áudio que não deu para ouvir, sem nada mais que diga o que ela quer.
+    const unheard = !!read?.unheard && !read.error && !text && !read.files.length;
     // Áudio ou foto no lugar da resposta: pede para escrever e continua esperando; na segunda vez, passa para a equipe.
-    if (session?.waiting === 'reply' && event.media && (withAgent ? !event.files : needsText(session.flow, session.nodeId))) {
+    if (session?.waiting === 'reply' && event.media && (withAgent ? !event.files || unheard : needsText(session.flow, session.nodeId))) {
       const asked = Date.parse(session.vars[MEDIA_AT] ?? '');
       if (Date.now() - asked < MEDIA_BURST_MS) return (did = 'still_waiting');
       const at = { flowId: session.flow.id, nodeId: session.nodeId };
       const row = { id: session.id, flowId: session.flow.id, version: session.flow.version };
       if (asked) {
-        result = { handoff: true, events: [{ ...at, kind: 'handoff', detail: `Respondeu duas vezes com áudio ou ${withAgent ? 'vídeo' : 'foto'}.` }], session: { ...row, status: 'done' } };
+        result = { handoff: true, events: [{ ...at, kind: 'handoff', detail: withAgent ? 'Mandou duas vezes algo que o agente não conseguiu abrir.' : 'Respondeu duas vezes com áudio ou foto.' }], session: { ...row, status: 'done' } };
         return (did = 'handoff');
       }
-      const failure = await insist(() => depsFor(db, token, person, () => session.flow).send({ text: withAgent ? AGENT_MEDIA_REPLY : MEDIA_REPLY }))
+      const failure = await insist(() => depsFor(db, token, person, () => session.flow).send({ text: unheard ? AUDIO_REPLY : withAgent ? AGENT_MEDIA_REPLY : MEDIA_REPLY }))
         .then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err)));
       const ms = answerDeadline(session.flow, session.nodeId);
       result = {
@@ -470,17 +475,17 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
         // O prazo da pergunta recomeça: a pessoa acabou de receber o pedido.
         session: {
           ...row, status: 'waiting', nodeId: session.nodeId, waiting: 'reply', wakeAt: ms ? new Date(afterNight(Date.now() + ms, Date.now(), person.lastInboundAt)).toISOString() : null,
-          vars: { ...session.vars, [MEDIA_AT]: new Date().toISOString() },
+          vars: { ...session.vars, [MEDIA_AT]: new Date().toISOString(), ...(read ? { [FILES_AT]: read.until } : {}) },
         },
       };
       return (did = 'asked_text');
     }
     if (session && event.kind === 'message' && !tapped) {
-      const back = resumeFrom(session.flow, session, { text: event.text });
+      const back = resumeFrom(session.flow, session, { text });
       if (back) {
-        const vars: Record<string, string> = { ...session.vars, ...base, mensagem: optionTitle(session.flow, session.nodeId, event.text) ?? event.text };
+        const vars: Record<string, string> = { ...session.vars, ...base, mensagem: optionTitle(session.flow, session.nodeId, text) ?? text, ...(read ? { [FILES_AT]: read.until } : {}) };
         delete vars[MEDIA_AT];
-        const o = await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false, said: spoken(event), files: event.files && event }, flows);
+        const o = await runAll(db, token, { flow: session.flow, person, vars, start: back.start, started: false, said: read?.said ?? event.text, read }, flows);
         o.events.unshift(replyEvent(session.flow, session.nodeId, event.text, { handoff: o.last!.handoff || !!o.last!.callTeam, understood: o.understood }));
         result = outcomeRow(o, session.id);
         return (did = isQueued(o.last!) ? 'queued' : 'resumed');
@@ -513,7 +518,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
   } finally {
     // Sempre solta a pessoa, mesmo se algo falhou no caminho.
     await commit(db, token, person, result);
-    if (result.handoff || result.callTeam || tellTeam) await callTeam(db, token, person, event.text);
+    if (result.handoff || result.callTeam || tellTeam) await callTeam(db, token, person, text);
   }
 }
 
