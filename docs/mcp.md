@@ -85,6 +85,8 @@ Nenhuma ferramenta exclui lead, etapa, pipeline, etiqueta, fluxo ou rascunho de 
 3. `testar_fluxo` ensaia a conversa.
 4. `publicar_fluxo` põe no ar.
 
+A retomada é uma Pergunta na saída `timeout`: `variants` varia o texto e, em fluxo com o Agente de IA, `followMode: "ai"` faz a IA escrevê-la (`followGuide` orienta). O ensaio do assistente não aciona a IA. Ligar e desligar o agente e o limite de gasto continuam só na tela.
+
 Mudar e publicar pedem a `revisao` devolvida por `ver_fluxo` ou `salvar_fluxo`. Se outra pessoa mexeu no meio, a ferramenta recusa em vez de gravar por cima. Um campo com nome errado também é recusado, para não sumir calado.
 
 ### O que o servidor diz ao assistente

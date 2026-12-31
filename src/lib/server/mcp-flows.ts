@@ -144,6 +144,7 @@ export async function opcoesParaFluxos(ctx: McpContext) {
       'Quem chega sem o código é reconhecido pelo phoneField, e o robô pergunta se é a pessoa antes de continuar.',
       'Todo fluxo tem pelo menos um bloco trigger, ligado ao primeiro bloco. Pode haver mais de um: por exemplo, um para comentário e outro para mensagem.',
       'Para guardar uma resposta: question → setField. O valor é o último texto da pessoa ou o nome da opção tocada.',
+      'Retomada (follow-up): question ligada a uma saída timeout. variants (até 4) faz o texto variar de pessoa para pessoa. Em fluxo com agent, followMode ai faz a IA escrever a partir da conversa (followGuide orienta; messages fica de reserva). Cada retomada com IA usa créditos, e testar_fluxo não a aciona: o ensaio dela é no botão Testar da tela.',
       'Cada opção sem link tem a saída opt:<id>. Quem escreve outra coisa segue pela saída normal. Opção sem ligação própria também segue pela saída normal.',
       'O bloco lead mostra no card as respostas guardadas antes dele. Bloco lead antes da pergunta deixa a resposta de fora.',
       'Quem só comentou no Instagram recebe uma única mensagem até responder: use um botão ou uma pergunta nela.',
