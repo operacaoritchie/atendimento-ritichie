@@ -87,6 +87,18 @@ export function teamCallPayload(
   };
 }
 
+/** O Agente de IA percebeu irritação. O robô continua: a equipe decide se assume. Não leva o que a pessoa escreveu. */
+export function upsetPayload(person: { name: string | null; username: string | null; phone: string | null; accountId: string; conversationId: string }): PushPayload {
+  const name = person.name?.trim() || person.username?.trim() || person.phone || 'Uma pessoa';
+  return {
+    title: `⚠️ Possível irritação: ${truncate(name, 40)}`,
+    body: 'A IA percebeu isso na conversa. Dê uma olhada para ver se é melhor assumir.',
+    tag: `conv:${person.conversationId}`,
+    url: conversationUrl(person.accountId, person.conversationId),
+    force: true,
+  };
+}
+
 /**
  * Transforma o aviso `message.received` da Zernio em notificação.
  * Devolve null para o que não é mensagem recebida de WhatsApp.

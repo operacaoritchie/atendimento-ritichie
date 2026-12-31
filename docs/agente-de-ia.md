@@ -122,6 +122,24 @@ A palavra em uso e a base com preços e datas ficam no fluxo, dentro do CRM. Nã
 
 O agente **não tem como** apagar card, marcar ganho ou perdido, nem confirmar pagamento ou reserva: não existe ação para isso. O que ele faz fora da conversa é anotar área, dia e horário no card e mudar a etapa quando a pessoa escolhe o dia, cada um só se estiver marcado no bloco.
 
+## Leitura da IA no card
+
+Com a chave **Leitura no card** ligada, a IA marca três coisas na mesma resposta que manda para a pessoa, sem outra chamada:
+
+| Leitura | Opções |
+|---|---|
+| Intenção | Quer agendar, Comparando, Tirando dúvidas, Próxima edição, Sem interesse |
+| O que está pesando | Preço, Dor ou segurança, Resultado artificial, Confiança em quem atende, Data, horário ou distância, Precisa falar com alguém, Nada |
+| Sentimento | Animação, Confusão, Insegurança, Irritação, Neutro |
+
+- **Onde aparece:** só no Pipeline. No card, até duas marcas, primeiro o que pede atenção (`marksOf`). No lead aberto, as três, com a hora. Não aparece em Conversas nem em Contatos. Vê quem já vê o lead.
+- **Só opções fechadas, nunca texto livre**, para dado de saúde não parar no card. A coluna `leads.ai_reading` recusa qualquer outra coisa. Opção fora da lista é ignorada, e a resposta para a pessoa sai do mesmo jeito.
+- **É palpite:** nada muda de etapa, de dono ou de situação por causa dela. A pessoa não fica sabendo.
+- **Irritação** avisa a equipe no celular quando aparece, uma vez. Se passar e voltar, avisa de novo. Se a conversa já está indo para a equipe, sai só o aviso de sempre. O robô continua até alguém assumir.
+- Vale a última leitura. Quando a equipe assume, ela fica no card, com a hora. Urgência e pedido de pessoa detectados antes da IA não geram leitura, nem a retomada.
+- **Desligada**, o texto e o formato pedidos à IA são os mesmos de antes. O que já foi marcado fica no card.
+- No botão **Testar** a leitura aparece sempre, em uma linha antes da resposta, e nada é gravado.
+
 ## Código
 
 | Arquivo | O que faz |
@@ -129,6 +147,7 @@ O agente **não tem como** apagar card, marcar ganho ou perdido, nem confirmar p
 | `src/lib/agent/types.ts` | Saídas, anotações, permissões e limites. Sem tela, sem servidor |
 | `src/lib/agent/prompt.ts` | O texto fixo que orienta a IA e o que muda a cada resposta |
 | `src/lib/agent/rules.ts` | O que não depende da IA: urgência, pedido de pessoa, conferência da resposta, emoji, formato |
+| `src/lib/agent/reading.ts` | As opções da leitura para o card e quais marcas aparecem |
 | `src/lib/agent/typing.ts` | Divide o texto em mensagens curtas e calcula o tempo do "digitando" |
 | `src/lib/agent/settings.ts` | O agente do botão Testar |
 | `src/lib/server/agent.ts` | A chamada à IA, a chave e o cálculo do custo |
@@ -161,7 +180,7 @@ O motor não conhece a IA: ele pede a resposta por `deps.agent`. Nas conversas q
 ### A chamada à IA
 
 - API da Anthropic, em `src/lib/server/agent.ts`: o modelo, os preços usados no cálculo e a opção de outro modelo assumir quando o principal recusa ficam no topo desse arquivo. **Trocou o modelo, troque os preços.**
-- A resposta vem em **formato fixo** (`REPLY_SCHEMA`): ação, mensagens, botões, área, dia e horário. Fora do formato, conta como falha.
+- A resposta vem em **formato fixo** (`REPLY_SCHEMA`): ação, mensagens, botões, área, dia e horário. Fora do formato, conta como falha. Com a leitura ligada, `READING_SCHEMA` acrescenta intenção, o que está pesando e sentimento.
 - O texto fixo e a base vão em cache; a conversa, as anotações e a data de hoje vão separadas.
 - O que a pessoa escreve chega como dado em JSON, com a orientação de nunca tratar como ordem.
 
@@ -208,15 +227,16 @@ A retomada com IA só publica em fluxo com o agente e vinda de uma saída **Não
 
 ## Telas
 
-Só o administrador vê. Todas usam os componentes e as cores que o CRM já tinha.
+Só o administrador vê, menos a leitura no card. Todas usam os componentes e as cores que o CRM já tinha.
 
 | Tela | Arquivo | O que tem |
 |---|---|---|
 | Botão **Agente de IA** na lista de fluxos | `src/components/flows/flow-list.tsx` | Leva à tela do agente |
-| **Tela do agente** (`/flows/agente`) | `src/app/flows/agente/page.tsx`, `src/components/agent/agent-screen.tsx` | Liga e desliga, onde ele atende, situação da chave, gasto e limite do mês, 20 últimas respostas com o custo e as regras fixas |
+| **Tela do agente** (`/flows/agente`) | `src/app/flows/agente/page.tsx`, `src/components/agent/agent-screen.tsx` | Liga e desliga, onde ele atende, leitura no card, situação da chave, gasto e limite do mês, 20 últimas respostas com o custo e as regras fixas |
 | **Bloco no quadro** | `src/components/flows/flow-board.tsx`, `block-icon.tsx` | Cartão escuro com contorno dourado e uma saída para cada caminho |
 | **Painel do bloco** | `AgentForm`, em `src/components/flows/block-panel.tsx` | Base aprovada, máximo de respostas, prazo, o que ele pode fazer e em quais etapas responde |
 | **Testar** | `src/components/flows/test-panel.tsx` | Conversa com o desenho da tela, com "digitando". Não envia nada, mas cada resposta usa crédito e entra no gasto |
+| **Leitura da IA**, no Pipeline | `src/components/pipeline/lead-reading.tsx` | Até duas marcas no card e as três leituras no lead aberto. Quem está na equipe também vê |
 | **Devolver ao robô**, na conversa | `src/hooks/useFlows.ts` | Avisa se o agente vai responder agora, esperar a pessoa ou se está desligado |
 
 Os dados da tela vêm de `src/hooks/useAgent.ts`, atualizados a cada 30 segundos. Não dá para ligar sem a chave no servidor ou com o mês no limite.
@@ -229,9 +249,11 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. Nas 
 
 | Item | Para quê |
 |---|---|
-| `agent_settings` | Uma linha só: ligado, `arrivals` (botão do Instagram) e `instagram`, os três começam desligados, limite do mês e quando o limite desligou |
+| `agent_settings` | Uma linha só: ligado, `arrivals` (botão do Instagram) e `instagram`, `readings` (leitura no card), os quatro começam desligados, limite do mês e quando o limite desligou |
 | `agent_replies` | Cada pedido à IA e cada áudio: origem, ação, resposta, erro e custo |
 | `agent_may_reply`, `agent_log`, `agent_test_restart`, `flow_last_session` | Só para o servidor, com o segredo do webhook |
+| `leads.ai_reading` | A última leitura: `intent`, `objection`, `feeling` e `at`, conferidos pela coluna |
+| `agent_reads`, `agent_read` | A leitura está ligada? E guardar no negócio atual da pessoa. Só para o servidor, com o segredo do webhook |
 | `agent_status`, `agent_log_test` | Para a tela, só administrador |
 | `flow_bridges` | Um código por botão enviado: de quem é, de qual fluxo, por quem foi usado. Vale uma vez e por 24 horas |
 | `flow_bridge_open`, `flow_bridge_link`, `flow_bridge_find`, `flow_bridge_claim`, `flow_bridge_refuse` | A passagem do Instagram para o WhatsApp. Só para o servidor, com o segredo do webhook |
@@ -239,20 +261,21 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. Nas 
 
 As duas tabelas do agente têm RLS e só o administrador lê. `flow_bridges` ninguém lê pela tela. Ninguém grava em `agent_replies` direto. Ao chegar no limite, `agent_record` desliga o agente na mesma operação e a equipe recebe um aviso no celular, uma vez.
 
-Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql`, `20261231190000_agent_forget.sql` e `20261231200000_agent_channels.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
+Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql`, `20261231190000_agent_forget.sql`, `20261231200000_agent_channels.sql` e `20261231210000_agent_readings.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
 
 ## Dados e privacidade
 
 - **Chave:** `ANTHROPIC_API_KEY`, só no servidor. Sem ela, toda conversa vai para a equipe. A transcrição não tem chave: o servidor se identifica com o token do próprio deploy na Vercel.
 - **Texto da conversa:** as últimas 40 falas ficam em `flow_sessions.vars`, para o agente se lembrar do que foi dito. É a exceção à regra de que as conversas não ficam no banco. Só as funções do banco leem. Todo dia, às 3h27 de Brasília, `private.agent_forget` apaga a memória das conversas **encerradas há mais de 7 dias**, o prazo em que "Devolver ao robô" ainda a usa. A linha fica, para os números do fluxo. Conversa aberta não é limpa, mesmo parada há muito tempo.
 - **Registro (`agent_replies`):** guarda o que o agente respondeu, não o que a pessoa escreveu.
+- **Leitura no card:** só códigos de listas fechadas, sem nada do que a pessoa escreveu. O aviso de irritação leva o nome, não a mensagem.
 - **Foto, PDF e áudio:** baixados na hora, enviados para leitura e não guardados. O tipo é conferido pelo conteúdo, e a chave da Zernio só vai para a Zernio.
 - **Áudio:** vai para um provedor que não treina com o que recebe. No registro ficam só a duração e o custo.
 - **Log do servidor:** só o tipo do erro, sem texto nem endereço de arquivo.
 
 ## Testes
 
-`agent.test.ts` (regras, formato, emoji), `agent-live.test.ts` (conversa completa, limite, arquivos), `agent-listen.test.ts` (mensagens seguidas), `agent-return.test.ts` (devolver ao robô), `agent-channels.test.ts` (Instagram e chegada pelo botão) e `agent-route.test.ts` (botão Testar). Cobrem preço, objeção, urgência, pedido de pessoa, pergunta fora da base e falha da IA.
+`agent.test.ts` (regras, formato, emoji), `agent-live.test.ts` (conversa completa, limite, arquivos), `agent-listen.test.ts` (mensagens seguidas), `agent-return.test.ts` (devolver ao robô), `agent-channels.test.ts` (Instagram e chegada pelo botão), `agent-reading.test.ts` (leitura no card) e `agent-route.test.ts` (botão Testar). Cobrem preço, objeção, urgência, pedido de pessoa, pergunta fora da base e falha da IA.
 
 Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê no botão Testar ou no WhatsApp.
 
@@ -272,11 +295,13 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 | 10 | Só o emoji da águia, e só oferece explicar o que está na base |
 | 11 | Limpeza diária da memória das conversas encerradas |
 | 12 | Instagram e chegada pelo botão, cada um com a sua chave, desligada de início |
+| 13 | Leitura da IA no card: intenção, o que está pesando e sentimento, com chave desligada de início |
 
 ## Limites conhecidos
 
 - **Áudio** depende de crédito de IA na Vercel. Sem crédito, ele pede para a pessoa escrever; na segunda vez, chama a equipe.
 - Não lê vídeo.
+- **Leitura no card:** testada só com respostas simuladas. Antes de ligar, confira no botão Testar se ela marca certo.
 - **Chegada pelo botão:** a primeira conversa de verdade, em 31/12/2026, passou do Instagram para o WhatsApp pelo código e teve resposta da IA. O caminho até a reserva ainda não foi visto de ponta a ponta.
 - **IA dentro do Instagram:** testada só com respostas simuladas. Inclui foto e áudio mandados no Direct.
 - Quem recebe o botão e não vai ao WhatsApp só vira card se o fluxo tiver um bloco **Lead no Zerncrm** antes da passagem ou na saída **Não chegou**.

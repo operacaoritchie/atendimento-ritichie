@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentLine, AgentReply, AgentTurn } from '@/lib/agent/types';
 import { doorNow, doorsOf, type AgentDoor } from '@/lib/flows/agent-at';
 import type { FlowGraph, FlowPerson } from '@/lib/flows/types';
-import type { PushPayload } from '@/lib/push';
+import { upsetPayload, type PushPayload } from '@/lib/push';
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { askAgent, hasAgentKey } from '@/lib/server/agent';
 import { onlyTyped, readFiles, type ReadFiles, type Said } from '@/lib/server/agent-files';
@@ -102,9 +102,28 @@ export interface AgentHears {
   more?: () => Promise<string | null>;
 }
 
+/** A leitura para o card está ligada? Sem resposta do banco, vale como desligada: a conversa segue como sempre. */
+async function wantsReading(db: SupabaseClient, token: string): Promise<boolean> {
+  const { data, error } = await db.rpc('agent_reads', { p_token: token });
+  return !error && data === true;
+}
+
+/** Guarda a leitura no card. Na primeira irritação, avisa a equipe, a menos que a conversa já esteja indo para ela. Falha aqui não muda a resposta. */
+async function keepReading(db: SupabaseClient, token: string, person: FlowPerson, reply: AgentReply): Promise<void> {
+  if (!reply.reading) return;
+  try {
+    const { data: upset, error } = await db.rpc('agent_read', { p_token: token, p_person: person.id, p_data: reply.reading });
+    if (error) throw new Error(error.message);
+    if (upset === true && reply.exit !== 'equipe' && reply.exit !== 'urgencia') await pushToTeam(db, token, upsetPayload(person), person.platform);
+  } catch (err) {
+    console.error('agente de IA: leitura do card', err instanceof Error ? err.message : 'falha inesperada');
+  }
+}
+
 /** Uma resposta do agente, com registro e custo. Lança com o motivo quando não há resposta: o fluxo passa para a equipe. */
 export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flow: FlowGraph, turn: AgentTurn, lines: AgentLine[], hears: AgentHears = {}): Promise<AgentReply> {
-  const may = await mayReply(db, token, person, [doorNow(flow, person.platform)]);
+  // Na retomada a pessoa não disse nada de novo: não há o que ler.
+  const [may, reads] = await Promise.all([mayReply(db, token, person, [doorNow(flow, person.platform)]), turn.followUp ? false : wantsReading(db, token)]);
   if (may !== 'ok') throw new Error(CLOSED[may] ?? CLOSED.off);
   if (!hasAgentKey()) throw new Error('Falta cadastrar a chave da IA no servidor.');
   if (!turn.base.trim()) throw new Error('A base aprovada do agente está vazia.');
@@ -112,7 +131,7 @@ export async function liveAgent(db: SupabaseClient, token: string, person: FlowP
     // Arquivo que não abre também entra no registro, sem custo: é por lá que se vê o motivo.
     hears.read?.error
       ? { reply: null, error: hears.read.error, usd: 0 }
-      : askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: hears.read?.files, ...(hears.until ? { ms: hears.until - Date.now() } : {}) });
+      : askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: hears.read?.files, ...(reads ? { reads } : {}), ...(hears.until ? { ms: hears.until - Date.now() } : {}) });
   const log = async (row: ReturnType<typeof logRow>) => {
     // Sem registro o gasto não seria contado: a resposta não sai.
     if (!(await record(db, token, person, flow.id, row))) throw new Error('Não foi possível registrar a resposta do agente.');
@@ -134,6 +153,7 @@ export async function liveAgent(db: SupabaseClient, token: string, person: FlowP
   }
   await log(logRow(reply, error, usd));
   if (!reply) throw new Error(error ?? 'A IA não respondeu agora.');
+  await keepReading(db, token, person, reply);
   return reply;
 }
 

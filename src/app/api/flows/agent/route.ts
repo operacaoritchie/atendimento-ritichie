@@ -42,7 +42,8 @@ export async function POST(req: Request) {
   const now = data as { spent: number; limit: number } | null;
   if (error || !now) return Response.json({ error: 'Não foi possível conferir o limite do mês.' }, { status: 503 });
   if (now.spent >= now.limit) return Response.json({ error: `O agente chegou ao limite do mês (${usd(now.limit)}).` }, { status: 409 });
-  const answer = await askAgent(q);
+  // No teste a leitura vem sempre, para conferir se a IA acerta antes de ligar.
+  const answer = await askAgent({ ...q, reads: !q.followUp });
   const log = await access.db.rpc('agent_log_test', { p_data: { flowId, ...logRow(answer.reply, answer.error, answer.usd) } });
   if (log.error) console.error('agente de IA: registro do teste', log.error.message);
   return Response.json(answer);

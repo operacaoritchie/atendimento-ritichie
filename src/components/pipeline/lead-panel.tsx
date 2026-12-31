@@ -14,6 +14,7 @@ import {
   StageOwnerFields,
 } from '@/components/pipeline/lead-sections';
 import { LeadAvatar } from '@/components/pipeline/lead-avatar';
+import { ReadingSection } from '@/components/pipeline/lead-reading';
 import { PhoneSection } from '@/components/pipeline/phone-section';
 import { PersonSection } from '@/components/pipeline/person-section';
 import { StageBar } from '@/components/pipeline/stage-bar';
@@ -40,12 +41,15 @@ export function LeadPanel({
   stages,
   onClose,
   hideConversationLink,
+  showReading,
 }: {
   lead: Lead | null;
   stages: PipelineStage[];
   onClose: () => void;
   /** Quando o painel já abre dentro da conversa, o atalho "Abrir conversa" não faz sentido. */
   hideConversationLink?: boolean;
+  /** Leitura da IA: só quando o painel abre pelo Pipeline. */
+  showReading?: boolean;
 }) {
   return (
     <Dialog open={lead !== null} onOpenChange={(open) => !open && onClose()}>
@@ -56,6 +60,7 @@ export function LeadPanel({
             lead={lead}
             stages={stages}
             hideConversationLink={hideConversationLink}
+            showReading={showReading}
           />
         )}
       </DialogContent>
@@ -75,11 +80,13 @@ function PanelBody({
   lead,
   stages,
   hideConversationLink,
+  showReading,
   onOpenLead,
 }: {
   lead: Lead;
   stages: PipelineStage[];
   hideConversationLink?: boolean;
+  showReading?: boolean;
   onOpenLead: (id: string) => void;
 }) {
   const { requestMove, dialog } = useStageMove(stages);
@@ -110,6 +117,7 @@ function PanelBody({
           />
         )}
         <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
+        {showReading && <ReadingSection reading={lead.ai_reading} />}
         <PhoneSection lead={lead} conversations={conversations} />
         <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
 

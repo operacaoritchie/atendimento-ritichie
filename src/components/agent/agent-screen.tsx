@@ -75,6 +75,23 @@ function Doors({ s }: { s: AgentStatus }) {
   );
 }
 
+function Readings({ s }: { s: AgentStatus }) {
+  const save = useSaveAgent();
+  return (
+    <fieldset className="mt-4 border-t border-[var(--chat-border)] pt-3">
+      <legend className="float-left text-sm font-medium">Leitura no card</legend>
+      <label className="clear-both flex min-h-11 items-start gap-3 pt-2 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 flex-none accent-primary" checked={s.readings} disabled={save.isPending} onChange={(e) => save.mutate({ readings: e.target.checked }, { onError: failed })} />
+        <span>
+          <span className="font-medium">Marcar intenção, objeção e sentimento</span>
+          <span className="block text-[13px] text-muted-foreground">Aparece só nos cards do Pipeline. É um palpite da IA: não muda etapa nem marca perdido. Se ela perceber irritação, a equipe recebe um aviso no celular. Desligar para de marcar, e o que já foi marcado fica no card.</span>
+        </span>
+      </label>
+      <p className="mt-2 text-[13px] text-muted-foreground">No botão Testar a leitura aparece sempre, para conferir se a IA acerta antes de ligar.</p>
+    </fieldset>
+  );
+}
+
 function Spending({ s }: { s: AgentStatus }) {
   const save = useSaveAgent();
   const [limit, setLimit] = useState(String(s.limit));
@@ -146,7 +163,7 @@ export function AgentScreen() {
     <div className="space-y-4">
       <section className={card}>
         <h2 className="text-base font-semibold">Atendimento</h2>
-        {status.isLoading ? <Skeleton className="mt-3 h-12 w-full" /> : status.data ? <><Power s={status.data} ready={key.data === true} /><Doors s={status.data} /></> : <p className="mt-3 text-sm text-muted-foreground">{status.error?.message}</p>}
+        {status.isLoading ? <Skeleton className="mt-3 h-12 w-full" /> : status.data ? <><Power s={status.data} ready={key.data === true} /><Doors s={status.data} /><Readings s={status.data} /></> : <p className="mt-3 text-sm text-muted-foreground">{status.error?.message}</p>}
         <p className="mt-3 text-[13px] text-muted-foreground">Chave da IA: {key.isLoading ? 'conferindo…' : key.isError ? 'não foi possível conferir' : key.data ? 'cadastrada no servidor' : 'falta cadastrar no servidor'}</p>
         {key.data === false && (
           <p className={warn}>

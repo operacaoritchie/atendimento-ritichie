@@ -9,6 +9,7 @@ import { resolveDateType } from '@/lib/date-types';
 import { isFormCard } from '@/lib/form-leads';
 import { leadContact, leadName } from '@/lib/instagram-lead';
 import { pickFormHighlights } from '@/lib/lead-form';
+import { ReadingMarks } from '@/components/pipeline/lead-reading';
 import { LeadAvatar } from '@/components/pipeline/lead-avatar';
 import { cn } from '@/lib/utils';
 
@@ -20,8 +21,8 @@ const STRIPE = {
 /**
  * Cartão do pipeline: uma faixa lateral com UMA cor de estado e UMA linha de alerta.
  * Mostra a etiqueta principal pelo nome (+N das outras); a janela grátis aparece na
- * linha de alerta só quando está por fechar. Campanha e o resto ficam no painel do
- * lead (e no texto do `title`).
+ * linha de alerta só quando está por fechar. A leitura da IA, quando existe, mostra no
+ * máximo duas marcas. Campanha e o resto ficam no painel do lead (e no texto do `title`).
  */
 export function LeadCard({
   lead,
@@ -153,6 +154,7 @@ export function LeadCard({
               {alert.text}
             </p>
           )}
+          {open && <ReadingMarks reading={lead.ai_reading} />}
           {!open && lead.closed_reason && (
             <p className="truncate text-xs text-muted-foreground" title={lead.closed_reason}>
               Motivo: {lead.closed_reason}

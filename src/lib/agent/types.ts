@@ -1,3 +1,5 @@
+import type { AgentReading } from './reading';
+
 /** O que o bloco Agente de IA recebe e devolve. Sem dependência de tela, de servidor nem do motor. */
 
 /** O que o agente anota sobre a pessoa. Vazio: ainda não sabe. */
@@ -37,6 +39,8 @@ export interface AgentReply {
   texts: string[];
   buttons: string[];
   notes: AgentNotes;
+  /** O que ela percebeu na conversa, para o card. Só vem quando foi pedido. */
+  reading?: AgentReading;
 }
 
 export interface AgentTurn {

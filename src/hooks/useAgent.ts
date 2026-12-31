@@ -13,6 +13,8 @@ export interface AgentStatus {
   instagram: boolean;
   /** Conversa com quem chega no WhatsApp pelo botão do Instagram. */
   arrivals: boolean;
+  /** Marca intenção, o que está pesando e sentimento no card do Pipeline. */
+  readings: boolean;
   /** US$ por mês. */
   limit: number;
   /** Quando o limite desligou o agente. */
@@ -69,7 +71,7 @@ function useAgentChange<T>(change: (value: T) => Promise<void>) {
 }
 
 export const useSaveAgent = () =>
-  useAgentChange(async (patch: { enabled?: boolean; instagram?: boolean; arrivals?: boolean; monthly_limit_usd?: number }) => {
+  useAgentChange(async (patch: { enabled?: boolean; instagram?: boolean; arrivals?: boolean; readings?: boolean; monthly_limit_usd?: number }) => {
     const { data, error } = await createClient().from('agent_settings').update(patch).eq('id', true).select('id');
     if (error) throw new Error('Não foi possível salvar.');
     // A regra do banco não devolve erro para quem não é administrador: só não altera nada.

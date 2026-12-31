@@ -1,3 +1,4 @@
+import type { LeadReading } from './agent/reading';
 import type { FormAnswers } from './lead-form';
 
 /** Um funil com as suas próprias etapas. O lead pertence ao pipeline da etapa em que está. */
@@ -63,6 +64,8 @@ export interface Lead {
   owner_id: string | null;
   source: LeadSource;
   form_answers: FormAnswers;
+  /** O que o Agente de IA percebeu na conversa. Palpite: só aparece no Pipeline. */
+  ai_reading?: LeadReading | null;
   picture_url: string | null;
   last_message: string | null;
   last_message_at: string | null;

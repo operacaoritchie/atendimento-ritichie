@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { systemPrompt, turnPrompt } from '@/lib/agent/prompt';
-import { readReply, REPLY_SCHEMA } from '@/lib/agent/rules';
+import { READING_SCHEMA, readReply, REPLY_SCHEMA } from '@/lib/agent/rules';
 import type { AgentCan, AgentLine, AgentNotes, AgentReply } from '@/lib/agent/types';
 import type { AgentFile } from '@/lib/server/agent-files';
 
@@ -44,8 +44,8 @@ const blockOf = (f: AgentFile): Anthropic.Beta.Messages.BetaContentBlockParam =>
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
     : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } };
 
-/** `ms`: quanto tempo resta para ela pensar. */
-export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[]; ms?: number; followUp?: { guide: string } }): Promise<AgentAnswer> {
+/** `ms`: quanto tempo resta para ela pensar. `reads`: pedir também a leitura para o card. */
+export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[]; ms?: number; followUp?: { guide: string }; reads?: boolean }): Promise<AgentAnswer> {
   let usd = 0;
   try {
     const client = new Anthropic({ timeout: Math.max(TIMEOUT_MIN_MS, Math.min(TIMEOUT_MS, q.ms ?? TIMEOUT_MS)), maxRetries: 0 });
@@ -60,8 +60,8 @@ export async function askAgent(q: { base: string; can: AgentCan; known: AgentNot
       max_tokens: 4000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
-      system: [{ type: 'text', text: systemPrompt(q.base, q.can), cache_control: { type: 'ephemeral' } }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: q.reads ? READING_SCHEMA : REPLY_SCHEMA } },
+      system: [{ type: 'text', text: systemPrompt(q.base, q.can, q.reads), cache_control: { type: 'ephemeral' } }],
       messages,
     });
     usd = costOf(res.usage);

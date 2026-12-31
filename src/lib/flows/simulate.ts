@@ -1,4 +1,5 @@
 import { AGENT_FIELDS, type AgentLine, type AgentReply, type AgentTurn } from '@/lib/agent/types';
+import { readingLine } from '@/lib/agent/reading';
 import { durationLabel } from './blocks';
 import { agentHere } from './agent-at';
 import { ARRIVED, ASK, CAME, COMMENTED, readyText, saidYes, withoutCode } from './bridge';
@@ -116,6 +117,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
             try {
               const r = await names.agent!(turn, linesFor(lines));
               usd += r.usd;
+              if (r.reply.reading) note(readingLine(r.reply.reading));
               return r.reply;
             } catch (err) {
               usd += (err as { usd?: number }).usd ?? 0;

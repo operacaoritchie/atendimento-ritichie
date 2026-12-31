@@ -1,4 +1,5 @@
 import { plain } from '@/lib/flows/fields';
+import { FEELINGS, INTENTS, OBJECTIONS, readingOf } from './reading';
 import { bubbles } from './typing';
 import { NO_NOTES, type AgentCan, type AgentExit, type AgentNotes, type AgentReply } from './types';
 
@@ -87,6 +88,18 @@ export function onlyEagle(text: string): string {
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
 
+/** O mesmo formato, com a leitura para o card. Vem depois das mensagens: a resposta para a pessoa é escrita primeiro. */
+export const READING_SCHEMA = {
+  ...REPLY_SCHEMA,
+  properties: {
+    ...REPLY_SCHEMA.properties,
+    intencao: { type: 'string', enum: Object.keys(INTENTS), description: 'O que a pessoa quer agora.' },
+    pesando: { type: 'string', enum: Object.keys(OBJECTIONS), description: 'O que mais a impede de seguir. nada quando ela não mostrou nenhum impedimento.' },
+    sentimento: { type: 'string', enum: Object.keys(FEELINGS), description: 'Como ela parece estar. neutro quando não há sinal claro.' },
+  },
+  required: [...REPLY_SCHEMA.required, 'intencao', 'pesando', 'sentimento'],
+} as const;
+
 /** Lê e confere a resposta da IA. Lança com o motivo quando ela não pode ser usada. */
 export function readReply(raw: string, base: string, can: AgentCan): AgentReply {
   let v: Record<string, unknown>;
@@ -108,11 +121,12 @@ export function readReply(raw: string, base: string, can: AgentCan): AgentReply 
     day: datesIn(day).length && datesIn(day).every((d) => dates.has(d)) ? day : '',
     time: hoursIn(time).length && hoursIn(time).every((h) => hours.has(h)) ? time : '',
   };
-  if (exit) return { exit, texts: [], buttons: [], notes };
+  const reading = readingOf(v.intencao, v.pesando, v.sentimento);
+  if (exit) return { exit, texts: [], buttons: [], notes, ...(reading && { reading }) };
   const texts = bubbles(Array.isArray(v.mensagens) ? v.mensagens.filter((m): m is string => typeof m === 'string').map(onlyEagle) : []);
   if (!texts.length) throw new Error('A IA não escreveu a resposta.');
   const titles = can.buttons && Array.isArray(v.botoes) ? [...new Set(v.botoes.map((b) => clean(typeof b === 'string' ? onlyEagle(b) : b, 60)).filter((b) => b && b.length <= BUTTON_MAX))].slice(0, MAX_BUTTONS) : [];
   const reason = unsafe([...texts, ...titles].join('\n'), base);
   if (reason) throw new Error(reason);
-  return { exit: null, texts, buttons: titles, notes };
+  return { exit: null, texts, buttons: titles, notes, ...(reading && { reading }) };
 }
