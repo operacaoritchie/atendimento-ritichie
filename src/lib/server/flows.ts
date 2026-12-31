@@ -372,7 +372,7 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
       return (did = 'opted_in');
     }
     flows = await openFlows(db, token, person, flows);
-    // Modo teste: a palavra do agente sempre recomeça a conversa de quem está autorizado, mesmo com a equipe já chamada.
+    // A palavra do agente sempre recomeça a conversa, mesmo com a equipe já chamada.
     const test = event.kind === 'message' && !person.optedOut ? findEntry(flows.filter(usesAgent), event, false) : null;
     if (test && startsByWord(test)) {
       if (person.paused) await restartTest(db, token, person);
@@ -582,7 +582,7 @@ export async function runDue(db: SupabaseClient, token: string, limit = 5): Prom
         const back = resumeFrom(session.flow, session, null);
         if (!back) return;
         const open = await openFlows(db, token, person, [session.flow, ...(flows ?? [])]);
-        // Desligaram o agente ou tiraram o número: o lembrete dele não sai.
+        // Desligaram o agente ou o mês chegou ao limite: o lembrete dele não sai.
         if (!open.includes(session.flow)) return;
         const o = await runAll(db, token, { flow: session.flow, person, vars: session.vars, start: back.start, started: false }, open);
         if (back.timedOut) o.events.unshift({ flowId: session.flow.id, nodeId: session.nodeId, kind: 'timeout' });

@@ -1,6 +1,6 @@
 -- Só leitura. Toda linha precisa sair com ok = true.
-select 'tabelas públicas: 36' as conferencia,
-       (select count(*) from pg_tables where schemaname = 'public') = 36 as ok
+select 'tabelas públicas: 35' as conferencia,
+       (select count(*) from pg_tables where schemaname = 'public') = 35 as ok
 union all select 'RLS ligado em todas',
        not exists (select 1 from pg_tables where schemaname = 'public' and not rowsecurity)
 union all select 'hash do PUSH_WEBHOOK_TOKEN',

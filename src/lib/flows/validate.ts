@@ -211,10 +211,10 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         break;
       }
       case 'agent': {
-        // Modo teste: para número não autorizado, este fluxo não existe. Com outro começo, um lead ficaria sem resposta.
+        // Por enquanto o agente atende só quem recebeu a palavra. Outro começo o abriria para todos os leads.
         if (triggers.some((t) => (t.data.trigger ?? 'keyword') !== 'keyword' || t.data.keywords?.some((k) => k.match !== 'exact')))
-          add('error', 'O Agente de IA está em modo teste: o fluxo dele só pode começar por palavra-chave exata na mensagem.', n);
-        add('warning', 'Modo teste: este fluxo só responde aos números autorizados em Flows > Agente de IA, com o agente ligado.', n);
+          add('error', 'O fluxo com o Agente de IA só pode começar por palavra-chave exata na mensagem.', n);
+        add('warning', 'O agente responde a qualquer pessoa que escrever a palavra-chave no WhatsApp, enquanto estiver ligado em Flows > Agente de IA.', n);
         if (!d.base?.trim()) add('error', `“${nodeName(n)}”: escreva a base aprovada. Sem ela, o agente não responde nada.`, n);
         for (const x of AGENT_EXITS)
           if (!nextNode({ nodes, edges }, n.id, optionHandle(x.id))) add(x.id === 'urgencia' ? 'error' : 'warning', `“${nodeName(n)}”: ligue a saída “${x.label}”. Sem ela, a conversa só vai para a equipe.`, n);
@@ -263,7 +263,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         else if (d.flowId === selfId) add('error', 'Um fluxo não pode ir para ele mesmo.', n);
         else if (!known.liveFlows.some((f) => f.id === d.flowId)) add('warning', 'O fluxo de destino não está no ar.', n);
         else if (!agents.length && known.liveFlows.some((f) => f.id === d.flowId && f.nodes.some((x) => x.type === 'agent')))
-          add('error', 'O fluxo de destino tem o Agente de IA, que está em modo teste. Quem não é número autorizado ficaria sem resposta.', n);
+          add('error', 'O fluxo de destino tem o Agente de IA, que por enquanto só começa pela palavra-chave dele.', n);
         break;
       case 'handoff':
       case 'optOut':

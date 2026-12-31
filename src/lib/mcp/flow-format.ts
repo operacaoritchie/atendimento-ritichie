@@ -60,7 +60,7 @@ export const blockData = z.strictObject({
   phoneField: text(40).optional().describe('lead, message com via template ou whatsapp: campo que guarda o telefone. No whatsapp, reconhece quem apagou o código.'),
   moveExisting: z.boolean().optional().describe('lead: mover quem já está no CRM para esta etapa.'),
   keepButtons: z.boolean().optional().describe('handoff: avisa a equipe sem parar o robô; quem toca em um botão continua o fluxo até alguém da equipe responder. Sem isto, o robô para por 24 horas.'),
-  base: text(BASE_MAX).optional().describe('agent: base aprovada (preços, datas, endereço, regras). O agente só responde o que está aqui. Modo teste: no ar, só responde aos números autorizados na tela do agente, e o fluxo só pode começar por palavra-chave exata. No ensaio (testar_fluxo) a IA não responde.'),
+  base: text(BASE_MAX).optional().describe('agent: base aprovada (preços, datas, endereço, regras). O agente só responde o que está aqui. No ar, responde a quem escrever a palavra-chave no WhatsApp, com o agente ligado na tela dele; o fluxo só pode começar por palavra-chave exata. No ensaio (testar_fluxo) a IA não responde.'),
   maxReplies: z.number().int().min(1).max(MAX_REPLIES_LIMIT).optional().describe('agent: quantas respostas dá à mesma pessoa antes de passar para a equipe.'),
   can: z.strictObject({ answers: z.boolean().optional(), buttons: z.boolean().optional(), notes: z.boolean().optional() }).optional().describe('agent: o que está liberado. answers: responder dúvidas e valores; buttons: mandar botões; notes: anotar área, dia e horário.'),
   stages: z.array(text(60)).max(50).optional().describe('agent: ids das etapas em que ele responde. Sem isto, todas.'),

@@ -217,14 +217,14 @@ describe('ritmo de conversa', () => {
 describe('trava da fase de teste', () => {
   const known = { stageIds: new Set(['novo', 'agendamento', 'interessado']), tagIds: new Set<string>(), liveFlows: [], accounts: [] };
   const exact: FlowNodeData = { trigger: 'keyword', keywords: [{ value: 'teste', match: 'exact' }] };
-  it('só publica começando por palavra exata, com aviso do modo teste, e pede a base e as saídas', () => {
+  it('só publica começando por palavra exata, com aviso de quem ele atende, e pede a base e as saídas', () => {
     const errors = (f: FlowGraph) => validateFlow(f.nodes, f.edges, known).filter((i) => i.level === 'error').map((i) => i.message);
     const starting = (data: FlowNodeData) => ({ ...flow(), nodes: flow().nodes.map((x) => (x.id === 't' ? { ...x, data } : x)) });
     expect(errors(starting(exact))).toEqual([]);
-    expect(validateFlow(starting(exact).nodes, flow().edges, known).map((i) => i.message).join()).toContain('números autorizados');
+    expect(validateFlow(starting(exact).nodes, flow().edges, known).map((i) => i.message).join()).toContain('qualquer pessoa que escrever a palavra-chave');
     for (const data of [{ ...exact, keywords: [{ value: 'teste', match: 'contains' as const }] }, { trigger: 'any' as const }, { trigger: 'first' as const }, { trigger: 'ad' as const }]) expect(errors(starting(data)).join()).toContain('palavra-chave exata');
     const jump = [n('t', 'trigger', exact), n('ir', 'goTo', { flowId: 'agente' })];
-    expect(validateFlow(jump, [e('t>ir')], { ...known, liveFlows: [{ id: 'agente', name: 'A', nodes: flow().nodes }] } as never).filter((i) => i.level === 'error').map((i) => i.message).join()).toContain('modo teste');
+    expect(validateFlow(jump, [e('t>ir')], { ...known, liveFlows: [{ id: 'agente', name: 'A', nodes: flow().nodes }] } as never).filter((i) => i.level === 'error').map((i) => i.message).join()).toContain('só começa pela palavra-chave');
     expect(errors(flow({ ...agent, base: ' ' }, ['ia>urg>opt:urgencia'])).join()).toMatch(/base aprovada[^]*Urgência/);
   });
   it('fora do botão Testar, sem agente ligado, a conversa vai para a equipe e nada da IA sai', async () => {

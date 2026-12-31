@@ -15,7 +15,7 @@ const e = (source: string, target: string, sourceHandle?: string) => ({ id: `${s
 const agentFlow: FlowGraph = {
   id: IA, name: 'Agente', version: 1,
   nodes: [
-    n('t', 'trigger', { manual: true, trigger: 'keyword', keywords: [{ value: 'TESTE AGENTE', match: 'exact' }] }), n('q', 'question', { messages: [{ text: 'O que quer melhorar?' }] }),
+    n('t', 'trigger', { manual: true, trigger: 'keyword', keywords: [{ value: 'PALAVRA COMBINADA', match: 'exact' }] }), n('q', 'question', { messages: [{ text: 'O que quer melhorar?' }] }),
     n('ia', 'agent', { base: 'Preço: R$ 500.', can: {}, amount: 2, unit: 'hours', stages: ['novo'] }), n('urg', 'message', { messages: [{ text: 'Ligue 192.' }] }), n('eq', 'message', { messages: [{ text: 'Chamei a equipe.' }] }), n('fim', 'handoff'),
     n('volta', 'question', { messages: [{ text: 'Ainda aí?' }] }),
   ],
@@ -54,33 +54,33 @@ beforeEach(() => {
 });
 
 describe('quem pode falar com o agente', () => {
-  it.each(['number', 'off', 'limit', 'erro'])('%s: a palavra não chama o agente, e o fluxo de sempre atende', async (may) => {
+  it.each(['off', 'limit', 'channel', 'erro'])('%s: a palavra não chama o agente, e o fluxo de sempre atende', async (may) => {
     const x = db({ may });
-    expect(await handleInbound(x.db, 'tk', event('teste agente'))).toBe('started');
+    expect(await handleInbound(x.db, 'tk', event('palavra combinada'))).toBe('started');
     expect(sent()).toEqual(['Oi do fluxo de sempre']);
     expect(m.askAgent).not.toHaveBeenCalled();
   });
-  it('autorizado: começa pela palavra; outra mensagem segue no fluxo de sempre', async () => {
-    expect(await handleInbound(db().db, 'tk', event('Teste agente'))).toBe('started');
+  it('qualquer pessoa começa pela palavra; outra mensagem segue no fluxo de sempre', async () => {
+    expect(await handleInbound(db().db, 'tk', event('Palavra combinada'))).toBe('started');
     expect(await handleInbound(db().db, 'tk', event('oi'))).toBe('started');
     expect(sent()).toEqual(['O que quer melhorar?', 'Oi do fluxo de sempre']);
   });
   it('sem fluxo de agente no ar, nada muda: nem consulta o banco', async () => {
     const x = db({ flows: [liveFlow] });
-    await handleInbound(x.db, 'tk', event('teste agente'));
+    await handleInbound(x.db, 'tk', event('palavra combinada'));
     expect(x.called('agent_may_reply')).toEqual([]);
     expect(calls()).toEqual(['Oi do fluxo de sempre']);
   });
-  it('a equipe não consegue iniciar para quem não está autorizado', async () => {
-    expect(await startFlow(db({ may: 'number' }).db, 'tk', event('oi'), IA)).toEqual({ status: 'not_live' });
+  it('a equipe não consegue iniciar com o agente desligado', async () => {
+    expect(await startFlow(db({ may: 'off' }).db, 'tk', event('oi'), IA)).toEqual({ status: 'not_live' });
     expect(await startFlow(db().db, 'tk', event('oi'), IA)).toEqual({ status: 'started' });
   });
   it('a palavra recomeça mesmo com a equipe já chamada; outra mensagem na pausa fica quieta', async () => {
     const x = db({ person: { paused: true }, session: session('ia') });
-    expect(await handleInbound(x.db, 'tk', event('teste agente'))).toBe('started');
+    expect(await handleInbound(x.db, 'tk', event('palavra combinada'))).toBe('started');
     expect(x.called('agent_test_restart')).toHaveLength(1);
     expect(await handleInbound(db({ person: { paused: true } }).db, 'tk', event('oi'))).toBe('paused');
-    expect(await handleInbound(db({ person: { optedOut: true } }).db, 'tk', event('teste agente'))).toBe('opted_out');
+    expect(await handleInbound(db({ person: { optedOut: true } }).db, 'tk', event('palavra combinada'))).toBe('opted_out');
   });
 });
 
@@ -152,10 +152,10 @@ describe('a conversa', () => {
 });
 
 describe('lembrete do relógio', () => {
-  it('sai com o agente ligado, e não sai se desligaram ou tiraram o número', async () => {
+  it('sai com o agente ligado, e não sai se desligaram ou se bateu no limite', async () => {
     await runDue(db({ session: session('ia') }).db, 'tk');
     expect(sent()).toEqual(['Ainda aí?']);
-    for (const may of ['off', 'number']) await runDue(db({ may, session: session('ia') }).db, 'tk');
+    for (const may of ['off', 'limit']) await runDue(db({ may, session: session('ia') }).db, 'tk');
     expect(sent()).toHaveLength(1);
   });
 });

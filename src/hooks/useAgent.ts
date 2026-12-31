@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 
-/** Agente de IA: situação, números do modo teste e registro. O banco só responde ao administrador. */
+/** Agente de IA: situação e registro. O banco só responde ao administrador. */
 
 const KEY = ['agent'] as const;
 
@@ -15,11 +15,6 @@ export interface AgentStatus {
   stoppedAt: string | null;
   spent: number;
   replies: number;
-}
-export interface AgentNumber {
-  id: string;
-  phone: string;
-  name: string | null;
 }
 export interface AgentLogRow {
   id: number;
@@ -53,16 +48,6 @@ export const useAgentStatus = () =>
     },
   });
 
-export const useAgentNumbers = () =>
-  useQuery({
-    queryKey: [...KEY, 'numbers'],
-    queryFn: async (): Promise<AgentNumber[]> => {
-      const { data, error } = await createClient().from('agent_numbers').select('id, phone, name').order('created_at');
-      if (error) throw new Error('Não foi possível ler os números.');
-      return data as AgentNumber[];
-    },
-  });
-
 export const useAgentLog = () =>
   useQuery({
     queryKey: [...KEY, 'log'],
@@ -85,16 +70,4 @@ export const useSaveAgent = () =>
     if (error) throw new Error('Não foi possível salvar.');
     // A regra do banco não devolve erro para quem não é administrador: só não altera nada.
     if (!data?.length) throw new Error('Só o administrador muda o agente.');
-  });
-
-export const useAddAgentNumber = () =>
-  useAgentChange(async ({ phone, name }: { phone: string; name: string }) => {
-    const { error } = await createClient().rpc('agent_number_add', { p_phone: phone, p_name: name });
-    if (error) throw new Error(error.code === '23514' ? error.message : 'Não foi possível autorizar o número.');
-  });
-
-export const useRemoveAgentNumber = () =>
-  useAgentChange(async (id: string) => {
-    const { error } = await createClient().from('agent_numbers').delete().eq('id', id);
-    if (error) throw new Error('Não foi possível tirar o número.');
   });
