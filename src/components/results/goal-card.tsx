@@ -133,7 +133,7 @@ const WON_STAGES = 'won';
 
 function suggestedName(stageId: string, kind: GoalKind, stages: PipelineStage[]): string {
   const stage = stages.find((s) => s.id === stageId);
-  if (!stage) return kind === 'revenue' ? 'Faturamento' : 'Matrículas';
+  if (!stage) return kind === 'revenue' ? 'Faturamento' : 'Vendas';
   return kind === 'revenue' ? `Valor em ${stage.name}` : stage.name;
 }
 
@@ -200,7 +200,7 @@ function GoalDialog({
             next.stageId === WON_STAGES
               ? next.kind === 'revenue'
                 ? 'Faturamento'
-                : 'Matrículas'
+                : 'Vendas'
               : suggestedName(next.stageId, next.kind, stages);
         }
         return next;
@@ -446,7 +446,7 @@ export function GoalCard() {
     body = (
       <Empty>
         {admin
-          ? 'Nenhuma meta definida para este mês. Toque em Definir metas para acompanhar agendamentos, matrículas, faturamento ou o que você escolher.'
+          ? 'Nenhuma meta definida para este mês. Toque em Definir metas para acompanhar agendamentos, vendas, faturamento ou o que você escolher.'
           : 'Nenhuma meta definida para este mês. Peça ao administrador para definir.'}
       </Empty>
     );

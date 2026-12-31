@@ -80,8 +80,9 @@ Uma linha por pessoa. Com mais de um negócio aparece "+1 negócio". Excluir o c
 Períodos: hoje, ontem, 7, 30 e 90 dias, este mês e tudo, no fuso de Brasília.
 
 - **Metas do mês:** cada meta tem nome livre, etapa que conta (quem entrou naquela etapa no mês, pelo histórico), medida (quantidade de leads ou valor em R$) e responsável (a empresa ou uma pessoa). O cartão mostra progresso, projeção no ritmo atual e, nas metas de faturamento, quanto o que está em negociação cobre do que falta. Só o administrador define.
-- **Números:** leads novos, matrículas em R$, em negociação, ticket médio e conversão.
-- **Funil:** quantos leads chegaram a cada etapa, e o tempo médio e mediano em cada uma.
+- **Números:** leads novos, faturamento (com o nome da etapa de venda do funil), em negociação, ticket médio e conversão. Com meta em uma etapa em andamento (agendamento), entra um cartão com quantos entraram nela, e Em negociação avisa quantos estão nela sem valor.
+- **Conversão conforme as metas do mês atual:** só meta de etapa, quem chegou à etapa; só meta de venda, quem comprou; as duas, as duas taxas e quantos dos que chegaram à etapa compraram; nenhuma, venda. É sempre sobre os leads criados no período. Meta de etapa de outro funil não entra.
+- **Funil:** quantos leads passaram de verdade por cada etapa (quem pulou não conta; na de ganho, só quem está nela agora), e o tempo médio e mediano em cada uma.
 - **Atendimento:** tempo da primeira resposta por faixas e engajamento (quem voltou a escrever depois da resposta).
 - **Perdas e vitórias** por motivo e por etapa de saída; **campanhas e responsáveis**; lista de quem está aguardando resposta e de próximas ações.
 - **Consumo de mensagens:** enviadas no mês contra o limite do plano da Zernio, previsão, alertas em 75% e 90% e ajuste manual pelo administrador.

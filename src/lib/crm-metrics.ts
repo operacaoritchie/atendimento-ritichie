@@ -1,5 +1,22 @@
 /** Types and helpers for the Resultados page (the numbers come from the `crm_metrics` SQL function). */
 
+export interface FunnelStage {
+  id: string;
+  slug: string;
+  name: string;
+  color: string;
+  kind: string;
+  /** Leads criados no período que passaram por esta etapa (na de ganho, os que estão nela). */
+  reached: number;
+  /** Desses, quantos estão em ganho. */
+  won: number;
+  /** Quantos leads entraram na etapa no período, qualquer que seja a data de criação. */
+  entered: number;
+  /** Quantos estão na etapa agora, e quantos deles sem valor. Só em etapas em andamento. */
+  open_now: number;
+  open_without_value: number;
+}
+
 export interface MetricsData {
   kpis: {
     leads: number;
@@ -19,7 +36,7 @@ export interface MetricsData {
   by_bucket: { day: string; leads: number; won: number }[];
   by_source: { campaign: string; leads: number; won: number; lost: number; won_value: number }[];
   by_owner: { owner: string; leads: number; won: number; lost: number; won_value: number }[];
-  funnel: { slug: string; name: string; color: string; kind: string; reached: number }[];
+  funnel: FunnelStage[];
   stage_time: {
     slug: string;
     name: string;

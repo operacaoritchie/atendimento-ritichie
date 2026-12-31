@@ -163,8 +163,8 @@ describe('goalName e goalUnit', () => {
   });
   it('meta antiga sem nome: padrão da medida', () => {
     expect(goalName({ name: null, kind: 'revenue', stage_id: null })).toBe('Faturamento');
-    expect(goalName({ name: null, kind: 'enrollments', stage_id: null })).toBe('Matrículas');
-    expect(goalUnit({ name: null, kind: 'enrollments', stage_id: null })).toBe('matrículas');
+    expect(goalName({ name: null, kind: 'enrollments', stage_id: null })).toBe('Vendas');
+    expect(goalUnit({ name: null, kind: 'enrollments', stage_id: null })).toBe('vendas');
   });
   it('sem nome e com etapa: usa o nome da etapa', () => {
     expect(goalName({ name: null, kind: 'enrollments', stage_id: 's' }, 'Call agendada')).toBe('Call agendada');

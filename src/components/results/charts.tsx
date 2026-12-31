@@ -34,11 +34,31 @@ export function Panel({
   );
 }
 
-export function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+export function StatCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  /** Um número, ou vários lado a lado, cada um com o que ele mede ao lado. */
+  value: string | { value: string; of: string }[];
+  hint?: string;
+}) {
   return (
     <div className="rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surface)] p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+      {typeof value === 'string' ? (
+        <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+      ) : (
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+          {value.map((v) => (
+            <div key={v.of} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+              <span className="text-2xl font-semibold tracking-tight tabular-nums">{v.value}</span>
+              <span className="text-xs text-muted-foreground">{v.of}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );

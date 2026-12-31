@@ -12,9 +12,10 @@ import { GoalCard } from '@/components/results/goal-card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UsagePanel } from '@/components/usage/usage-panel';
-import { useLeads, useLeadSync, useMe, useMetrics, usePipelines, useStages, useTeam } from '@/hooks/useCrm';
+import { useGoals, useLeads, useLeadSync, useMe, useMetrics, usePipelines, useStages, useTeam } from '@/hooks/useCrm';
 import { useSelectedPipeline } from '@/hooks/useSelectedPipeline';
 import { canViewResults, memberName } from '@/lib/crm-access';
+import { conversionView, saleName } from '@/lib/conversion';
 import { dueState, formatBRL, formatDueLabel } from '@/lib/crm-format';
 import {
   bucketLabel,
@@ -26,6 +27,7 @@ import {
   type PeriodKey,
 } from '@/lib/crm-metrics';
 import type { Lead } from '@/lib/crm-types';
+import { monthBounds, type Goal } from '@/lib/goals';
 import { hasConversation } from '@/lib/person';
 import { cn, plural } from '@/lib/utils';
 
@@ -34,22 +36,45 @@ function convLink(lead: Lead) {
   return `/?conversation=${encodeURIComponent(`${lead.account_id}:${lead.conversation_id}`)}`;
 }
 
-function Overview({ m, bucket }: { m: MetricsData; bucket: 'day' | 'week' | 'month' }) {
+function Overview({
+  m,
+  bucket,
+  goals,
+}: {
+  m: MetricsData;
+  bucket: 'day' | 'week' | 'month';
+  goals: Pick<Goal, 'stage_id'>[];
+}) {
   const k = m.kpis;
   const r = m.response;
+  const sale = saleName(m.funnel);
+  const view = conversionView(m.funnel, goals);
+  const rates = [
+    ...view.stages.map((s) => ({ value: pctLabel(s.reached, k.leads), of: s.name })),
+    ...(view.sale ? [{ value: pctLabel(k.cohort_won, k.leads), of: sale }] : []),
+  ];
+  const last = view.stages.at(-1);
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Leads novos" value={String(k.leads)} hint={`${k.open_now} em andamento agora`} />
+        {view.stages.map((s) => (
+          <StatCard key={s.id} label={s.name} value={String(s.entered)} hint="entraram nesta etapa no período" />
+        ))}
         <StatCard
-          label="Matriculados"
+          label="Faturamento"
           value={formatBRL(k.won_value)}
-          hint={`${k.won} matrícula(s)${k.won_without_value ? ` · ${k.won_without_value} sem valor` : ''}`}
+          hint={`${k.won} em ${sale}${k.won_without_value ? ` · ${k.won_without_value} sem valor` : ''}`}
         />
         <StatCard
           label="Em negociação"
           value={formatBRL(k.open_value ?? 0)}
-          hint={`${plural(k.open_with_value ?? 0, 'lead', 'leads')} com valor, em andamento agora`}
+          hint={[
+            `${plural(k.open_with_value ?? 0, 'lead', 'leads')} com valor agora`,
+            ...view.stages
+              .filter((s) => s.open_without_value > 0)
+              .map((s) => `${s.open_without_value} de ${s.open_now} em ${s.name} sem valor`),
+          ].join(' · ')}
         />
         <StatCard
           label="Ticket médio"
@@ -62,13 +87,17 @@ function Overview({ m, bucket }: { m: MetricsData; bucket: 'day' | 'week' | 'mon
         />
         <StatCard
           label="Conversão"
-          value={pctLabel(k.cohort_won, k.leads)}
-          hint={`${k.cohort_won} de ${k.leads} leads do período`}
+          value={rates}
+          hint={
+            last && view.sale
+              ? `${last.won} de ${last.reached} de ${last.name} compraram`
+              : `${last ? last.reached : k.cohort_won} de ${k.leads} leads do período`
+          }
         />
         <StatCard
           label="1ª resposta (mediana)"
           value={formatDuration(r.median_secs)}
-          hint={r.answered ? `média ${formatDuration(r.avg_secs)}` : 'ainda sem leads medidos'}
+          hint={r.answered ? 'conta também a resposta automática' : 'ainda sem leads medidos'}
         />
         <StatCard
           label="Engajamento"
@@ -79,7 +108,7 @@ function Overview({ m, bucket }: { m: MetricsData; bucket: 'day' | 'week' | 'mon
 
       <Panel
         title="Leads por período"
-        subtitle={`Leads criados por ${bucket === 'day' ? 'dia' : bucket === 'week' ? 'semana' : 'mês'}. Passe o mouse para ver as matrículas.`}
+        subtitle={`Leads criados por ${bucket === 'day' ? 'dia' : bucket === 'week' ? 'semana' : 'mês'}. Passe o mouse para ver as vendas.`}
       >
         {m.by_bucket.length === 0 ? (
           <Empty>Sem dados no período.</Empty>
@@ -89,7 +118,7 @@ function Overview({ m, bucket }: { m: MetricsData; bucket: 'day' | 'week' | 'mon
             data={m.by_bucket.map((b) => ({
               label: bucketLabel(b.day, bucket),
               value: b.leads,
-              note: `${b.won} matrícula(s)`,
+              note: plural(b.won, 'venda', 'vendas'),
             }))}
           />
         )}
@@ -99,23 +128,19 @@ function Overview({ m, bucket }: { m: MetricsData; bucket: 'day' | 'week' | 'mon
 }
 
 function FunnelPanel({ m }: { m: MetricsData }) {
-  const top = m.funnel[0]?.reached ?? 0;
+  const top = m.kpis.leads;
   return (
-    <Panel title="Funil" subtitle="Dos leads criados no período, quantos chegaram em cada etapa.">
+    <Panel title="Funil" subtitle="Dos leads criados no período, quantos passaram por cada etapa. Quem pulou uma etapa não conta nela.">
       {top === 0 ? (
         <Empty>Sem leads no período.</Empty>
       ) : (
         <HBars
           max={top}
-          rows={m.funnel.map((s, i) => ({
+          rows={m.funnel.map((s) => ({
             label: s.name,
             value: s.reached,
             color: s.color,
             display: `${s.reached} · ${pctLabel(s.reached, top)}`,
-            sub:
-              i === 0
-                ? undefined
-                : `${pctLabel(s.reached, m.funnel[i - 1].reached)} da etapa anterior`,
           }))}
         />
       )}
@@ -161,7 +186,7 @@ function ResponsePanel({ m }: { m: MetricsData }) {
   return (
     <Panel
       title="Tempo da 1ª resposta"
-      subtitle={`Da 1ª mensagem do lead até a nossa primeira resposta. ${r.measured} de ${r.leads} leads já medidos.`}
+      subtitle={`Da 1ª mensagem do lead até a nossa primeira resposta, automática ou da equipe. ${r.measured} de ${r.leads} leads já medidos.`}
     >
       {r.with_inbound === 0 ? (
         <Empty>
@@ -184,8 +209,9 @@ function ResponsePanel({ m }: { m: MetricsData }) {
 }
 
 function LossPanel({ m }: { m: MetricsData }) {
+  const sale = saleName(m.funnel);
   return (
-    <Panel title="Perdas e vitórias" subtitle="Motivos registrados ao mover o lead para Perdido ou Matriculado.">
+    <Panel title="Perdas e vitórias" subtitle={`Motivos registrados ao mover o lead para Perdido ou ${sale}.`}>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <h3 className="mb-2 text-xs font-medium text-muted-foreground">Motivo da perda</h3>
@@ -204,9 +230,9 @@ function LossPanel({ m }: { m: MetricsData }) {
           )}
         </div>
         <div className="sm:col-span-2">
-          <h3 className="mb-2 text-xs font-medium text-muted-foreground">Motivo da matrícula</h3>
+          <h3 className="mb-2 text-xs font-medium text-muted-foreground">Motivo da venda</h3>
           {m.win_reasons.length === 0 ? (
-            <Empty>Nenhuma matrícula no período.</Empty>
+            <Empty>Nenhuma venda no período.</Empty>
           ) : (
             <HBars rows={m.win_reasons.map((x) => ({ label: x.reason, value: x.n }))} />
           )}
@@ -263,7 +289,7 @@ function SourcePanels({ m }: { m: MetricsData }) {
           <Empty>Sem leads no período.</Empty>
         ) : (
           <Table
-            head={['Campanha', 'Leads', 'Matrículas', 'Conversão', 'Valor']}
+            head={['Campanha', 'Leads', 'Vendas', 'Conversão em venda', 'Valor']}
             rows={m.by_source.map((s) => [
               s.campaign,
               s.leads,
@@ -279,7 +305,7 @@ function SourcePanels({ m }: { m: MetricsData }) {
           <Empty>Sem leads no período.</Empty>
         ) : (
           <Table
-            head={['Responsável', 'Leads', 'Matrículas', 'Perdidos', 'Valor']}
+            head={['Responsável', 'Leads', 'Vendas', 'Perdidos', 'Valor']}
             rows={m.by_owner.map((o) => [o.owner, o.leads, o.won, o.lost, formatBRL(o.won_value)])}
           />
         )}
@@ -374,6 +400,8 @@ export default function ResultsPage() {
   const pipelineList = pipelines.data ?? [];
   const { pipelineId, select: selectPipeline } = useSelectedPipeline(pipelineList);
   const metrics = useMetrics(range, pipelineList.length > 1 ? pipelineId : null);
+  // A conversão segue as metas do mês atual.
+  const goals = useGoals(monthBounds().month);
   const { sync, syncing } = useLeadSync();
 
   if (!meLoading && me && !canViewResults(me)) redirect('/pipeline');
@@ -422,7 +450,7 @@ export default function ResultsPage() {
 
           <GoalCard />
 
-          {metrics.isLoading ? (
+          {metrics.isLoading || goals.isLoading ? (
             <div className="space-y-3">
               <Skeleton className="h-24 w-full" />
               <Skeleton className="h-52 w-full" />
@@ -436,7 +464,7 @@ export default function ResultsPage() {
             </Empty>
           ) : (
             <>
-              <Overview m={metrics.data} bucket={range.bucket} />
+              <Overview m={metrics.data} bucket={range.bucket} goals={goals.data ?? []} />
               <div className="grid gap-4 lg:grid-cols-2">
                 <FunnelPanel m={metrics.data} />
                 <StageTimePanel m={metrics.data} />

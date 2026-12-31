@@ -32,7 +32,7 @@ const DAY_MS = 86_400_000;
 
 export const GOAL_KIND_LABEL: Record<GoalKind, string> = {
   revenue: 'Faturamento',
-  enrollments: 'Matrículas',
+  enrollments: 'Vendas',
 };
 
 export interface MonthBounds {
