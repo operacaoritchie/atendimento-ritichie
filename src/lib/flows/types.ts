@@ -1,9 +1,12 @@
+import type { AgentCan } from '@/lib/agent/types';
+
 /** Formato de um fluxo e do que o motor lê e devolve. Sem dependência de tela nem de servidor. */
 
 export type FlowPlatform = 'instagram' | 'whatsapp';
 
 export type NodeType =
   | 'trigger'
+  | 'agent'
   | 'message'
   | 'question'
   | 'commentReply'
@@ -126,7 +129,17 @@ export interface FlowNodeData {
   waNumber?: string;
   /** Texto pronto que a pessoa manda. O código entra sozinho no fim. */
   waText?: string;
-  // question e whatsapp (prazo), delay
+  // agent
+  /** Base aprovada: preços, datas, regras. O agente só responde o que está aqui. */
+  base?: string;
+  /** Quantas vezes o agente responde à mesma pessoa antes de passar para a equipe. */
+  maxReplies?: number;
+  can?: AgentCan;
+  /** Etapas em que o agente responde. Sem nada: em todas. */
+  stages?: string[];
+  /** Etapa para onde o card vai quando a pessoa escolhe o dia. Sem nada: o card não muda. */
+  interestStageId?: string;
+  // question, whatsapp e agent (prazo), delay
   amount?: number;
   unit?: TimeUnit;
   // condition
@@ -264,6 +277,7 @@ export const optionHandle = (id: string) => `opt:${id}`;
 
 export const TYPE_LABEL: Record<NodeType, string> = {
   trigger: 'Começa quando',
+  agent: 'Agente de IA',
   message: 'Mensagem',
   question: 'Pergunta',
   commentReply: 'Responder comentário',

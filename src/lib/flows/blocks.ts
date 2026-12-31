@@ -1,3 +1,4 @@
+import { MAX_REPLIES_DEFAULT } from '@/lib/agent/types';
 import { WA_TEXT } from './bridge';
 import { asksAgain } from './run';
 import { INVALID, replyTexts, RETRIES, TIMEOUT, TYPE_LABEL, type FlowCondition, type FlowEdge, type FlowNode, type FlowNodeData, type NodeType } from './types';
@@ -8,6 +9,7 @@ import { outputsOf } from './validate';
 /** Cor do topo do cartão. Todas aguentam letra branca. */
 export const BLOCK_COLOR: Record<NodeType, string> = {
   trigger: '#0f7a55',
+  agent: '#211d14',
   message: '#2563c9',
   question: '#2563c9',
   commentReply: '#2563c9',
@@ -24,6 +26,7 @@ export const BLOCK_COLOR: Record<NodeType, string> = {
 };
 
 export const BLOCK_HELP: Record<NodeType, string> = {
+  agent: 'Conduz a conversa usando só a base aprovada. Quando não souber, chama a equipe.',
   trigger: 'O que faz o fluxo começar: uma palavra, um comentário ou o clique em um anúncio.',
   message: 'Fala com a pessoa no privado ou, depois das 24 horas, com um modelo do WhatsApp.',
   question: 'Envia a pergunta e espera a pessoa responder.',
@@ -42,6 +45,7 @@ export const BLOCK_HELP: Record<NodeType, string> = {
 
 /** A lista de blocos, por assunto. */
 export const PALETTE_GROUPS: { name: string; types: NodeType[] }[] = [
+  { name: 'Agente', types: ['agent'] },
   { name: 'Mensagens', types: ['message', 'question', 'commentReply', 'whatsapp'] },
   { name: 'Caminhos', types: ['condition', 'delay', 'split', 'goTo'] },
   { name: 'Ações', types: ['setField', 'tag', 'lead', 'handoff', 'optOut'] },
@@ -49,6 +53,7 @@ export const PALETTE_GROUPS: { name: string; types: NodeType[] }[] = [
 
 const DEFAULTS: Partial<Record<NodeType, FlowNodeData>> = {
   trigger: { trigger: 'keyword', keywords: [] },
+  agent: { maxReplies: MAX_REPLIES_DEFAULT, amount: 2, unit: 'hours', can: { answers: true, buttons: true, notes: true } },
   message: { messages: [{ text: '' }] },
   question: { messages: [{ text: '' }] },
   whatsapp: { text: 'Para continuar, toque no botão e mande a mensagem que já vai pronta. 👇', buttonText: 'Abrir o WhatsApp', waText: WA_TEXT, amount: 2, unit: 'hours' },
@@ -197,6 +202,13 @@ export function blockBody(n: FlowNode, names?: Names): BodyPart[] {
         ...(rest > 0 ? [{ kind: 'note' as const, text: `+ ${rest} ${rest === 1 ? 'regra' : 'regras'}` }] : []),
       ];
     }
+    case 'agent':
+      return [
+        bubble(d.can?.answers ? 'Tira dúvidas, explica os valores, combina o dia e o horário e oferece a reserva.' : 'Combina o dia e o horário e oferece a reserva.'),
+        ...(d.can?.notes ? [{ kind: 'text' as const, text: 'Anota no card: área, dia e horário' }] : []),
+        { kind: 'note', text: `Até ${repliesLabel(d.maxReplies || MAX_REPLIES_DEFAULT)}` },
+        { kind: 'wait', text: d.amount ? `Espera a resposta por ${durationLabel(d.amount, d.unit)}` : 'Espera a resposta' },
+      ];
     case 'split':
       return [{ kind: 'text', text: 'Divide as pessoas' }];
     case 'setField':
@@ -404,6 +416,8 @@ export const durationLabel = (amount?: number, unit?: string): string => {
   return `${amount ?? 0} ${amount === 1 ? one : many}`;
 };
 
+const repliesLabel = (n: number) => `${n} ${n === 1 ? 'resposta' : 'respostas'}`;
+
 const words = (d: FlowNodeData) => (d.keywords ?? []).map((k) => k.value.trim()).filter(Boolean).join(', ');
 
 /** O que faz o fluxo começar, em uma frase. */
@@ -445,6 +459,8 @@ export function blockSummary(n: FlowNode, names: Names): string {
     }
     case 'commentReply':
       return replyTexts(d).length > 1 ? `Sorteia ${replyTexts(d).length} respostas` : replyTexts(d)[0] || 'Escreva a resposta';
+    case 'agent':
+      return `Até ${repliesLabel(d.maxReplies || MAX_REPLIES_DEFAULT)}`;
     case 'whatsapp':
       return d.waNumber?.trim() ? `Para ${d.waNumber.trim()}` : 'Escreva o número do WhatsApp';
     case 'delay':

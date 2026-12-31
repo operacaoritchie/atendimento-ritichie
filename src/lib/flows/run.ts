@@ -1,3 +1,5 @@
+import { isUrgent, wantsPerson } from '@/lib/agent/rules';
+import { AGENT_FIELDS, MAX_REPLIES_DEFAULT, NO_NOTES, type AgentExit, type AgentNotes, type AgentReply, type AgentTurn } from '@/lib/agent/types';
 import { readyText, waLink, waNumber } from './bridge';
 import { fillText, firstName, hasLink, parseField, plain } from './fields';
 import { nextNode, optionPayload } from './match';
@@ -48,6 +50,10 @@ export interface FlowDeps {
   openBridge(data: { nodeId: string; phone: string }): Promise<string>;
   /** A pessoa segue a conta no Instagram? `null`: não deu para saber. */
   follows(): Promise<boolean | null>;
+  /** Uma resposta do Agente de IA. Lança se não houver. Sem isto, o bloco passa a conversa para a equipe. */
+  agent?(turn: AgentTurn): Promise<AgentReply>;
+  /** Etapa em que o card da pessoa está. Null: ainda não tem card. */
+  stage?(): Promise<string | null>;
   /** Cada acontecimento na hora em que ocorre (o teste mostra na conversa). */
   onEvent?(event: FlowEvent): void;
 }
@@ -103,6 +109,16 @@ const PAUSE_BUDGET_MS = 30_000;
 const GAP_MS = 700;
 /** Quantas vezes o robô já pediu de novo neste bloco. */
 const triesKey = (nodeId: string) => `tentativas:${nodeId}`;
+/** O que o agente já fez com esta pessoa: quantas respostas deu e o que anotou. */
+const agentKey = (nodeId: string) => `agente:${nodeId}`;
+function agentMemo(raw?: string): { replies: number; notes: AgentNotes } {
+  try {
+    const v = JSON.parse(raw ?? '{}') as { replies?: number; notes?: Partial<AgentNotes> };
+    return { replies: Number(v.replies) || 0, notes: { ...NO_NOTES, ...v.notes } };
+  } catch {
+    return { replies: 0, notes: NO_NOTES };
+  }
+}
 export const asksAgain = (d: Pick<FlowNodeData, 'fieldType' | 'retryText'>): boolean => !!d.retryText?.trim() && !!d.fieldType && d.fieldType !== 'text';
 
 /** A pergunta que trouxe a resposta até este bloco, mesmo com condições no meio. */
@@ -129,7 +145,7 @@ export function answerDeadline(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId:
 /** A pergunta espera texto: tem opções, ou a resposta vai ser guardada. Pergunta que pede uma foto para a equipe fica de fora. */
 export function needsText(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: string): boolean {
   const node = flow.nodes.find((n) => n.id === nodeId);
-  if (node?.type === 'setField') return true;
+  if (node?.type === 'setField' || node?.type === 'agent') return true;
   if (node?.type !== 'question') return false;
   return (node.data.options ?? []).some((o) => o.title.trim()) || nextNode(flow, nodeId)?.type === 'setField';
 }
@@ -175,6 +191,7 @@ function holds(c: FlowCondition, all: Record<string, string>, person: FlowPerson
 /** O que a pessoa respondeu neste fluxo, com o nome que quem montou deu a cada campo. Nome e telefone já têm lugar no card. */
 export function answersOf(flow: Pick<FlowGraph, 'nodes'>, fields: Record<string, string>, lead: FlowNodeData): Record<string, string> {
   const out: Record<string, string> = {};
+  if (flow.nodes.some((n) => n.type === 'agent')) for (const f of AGENT_FIELDS) if (fields[f.key]) out[f.label] = fields[f.key];
   for (const { type, data: d } of flow.nodes) {
     if (type !== 'setField' || !d.field || d.field === lead.nameField || d.field === lead.phoneField) continue;
     const value = fields[d.field];
@@ -322,6 +339,20 @@ export async function runFlow(input: {
       log('sent', node.id);
     } catch (err) {
       failed(node, err);
+    }
+  }
+
+  async function lead(node: FlowNode, data: FlowNodeData) {
+    try {
+      const result = await deps.makeLead({
+        name: (data.nameField ? out.fields[data.nameField] : '') || '',
+        phone: (data.phoneField ? out.fields[data.phoneField] : '') || '',
+        answers: answersOf(flow, out.fields, data),
+        node: data,
+      });
+      log('lead', node.id, result);
+    } catch (err) {
+      log('failed', node.id, err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -479,18 +510,61 @@ export async function runFlow(input: {
           else out.tagIds.push(d.tagId);
           break;
         case 'lead':
-          try {
-            const result = await deps.makeLead({
-              name: (d.nameField ? out.fields[d.nameField] : '') || '',
-              phone: (d.phoneField ? out.fields[d.phoneField] : '') || '',
-              answers: answersOf(flow, out.fields, d),
-              node: d,
-            });
-            log('lead', n.id, result);
-          } catch (err) {
-            log('failed', n.id, err instanceof Error ? err.message : String(err));
+          await lead(n, d);
+          break;
+        case 'agent': {
+          const said = out.vars.mensagem ?? '';
+          const memo = agentMemo(out.vars[agentKey(n.id)]);
+          const stage = d.stages?.length ? await deps.stage?.() : null;
+          let exit: AgentExit | null = null;
+          let reply: AgentReply | null = null;
+          // Urgência e pedido de pessoa não dependem da IA.
+          if (isUrgent(said)) exit = 'urgencia';
+          else if (wantsPerson(said) || memo.replies >= (d.maxReplies || MAX_REPLIES_DEFAULT) || (stage && !d.stages!.includes(stage))) exit = 'equipe';
+          else {
+            try {
+              if (!deps.agent) throw new Error('O Agente de IA só responde no botão Testar da tela.');
+              reply = await deps.agent({ base: d.base ?? '', can: d.can ?? {}, known: memo.notes });
+              exit = reply.exit;
+              out.understood = true;
+            } catch (err) {
+              log('failed', n.id, err instanceof Error ? err.message : String(err));
+              exit = 'equipe';
+            }
+          }
+          if (reply) {
+            const hadDay = !!memo.notes.day;
+            for (const { note, key } of AGENT_FIELDS) {
+              if (!reply.notes[note]) continue;
+              memo.notes = { ...memo.notes, [note]: reply.notes[note] };
+              if (d.can?.notes) out.fields[key] = reply.notes[note];
+            }
+            if (exit === 'reservar' && !(memo.notes.day && memo.notes.time)) {
+              log('failed', n.id, 'O agente quis pedir a reserva sem dia ou horário.');
+              exit = 'equipe';
+            }
+            if (!hadDay && memo.notes.day && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: true });
+          }
+          if (!exit && reply) {
+            await deliver(n, { text: reply.text, ...(reply.buttons.length ? { buttons: reply.buttons.map((title, i) => ({ title, payload: optionPayload(flow.id, n.id, `r${i}`) })) } : {}) });
+            memo.replies++;
+          }
+          out.vars[agentKey(n.id)] = JSON.stringify(memo);
+          if (!exit) {
+            leaveQueue();
+            const ms = durationMs(d.amount, d.unit);
+            out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? remindAt(ms) : null };
+            return out;
+          }
+          handle = optionHandle(exit);
+          // Saída sem ligação: ninguém fica sem resposta, a equipe assume.
+          if (!nextNode(flow, n.id, handle)) {
+            out.handoff = true;
+            log('handoff', n.id);
+            return out;
           }
           break;
+        }
         case 'goTo':
           out.goTo = d.flowId ?? null;
           return out;
@@ -574,6 +648,8 @@ export function resumeFrom(
   if (wait.waiting === 'time') return null;
   // O robô pediu de novo: o mesmo bloco confere a resposta nova.
   if (node.type === 'setField') return { start: node, timedOut: false };
+  // O agente lê cada mensagem até sair por um dos caminhos dele.
+  if (node.type === 'agent') return { start: node, timedOut: false };
   if (node.type === 'message' || waitsForOption(flow, node.id)) {
     const picked = pickedOption(flow, node.id, reply.text);
     const branch = picked && nextNode(flow, node.id, optionHandle(picked));

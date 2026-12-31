@@ -1,3 +1,4 @@
+import { AGENT_FIELDS, type AgentLine, type AgentReply, type AgentTurn } from '@/lib/agent/types';
 import { durationLabel } from './blocks';
 import { ASK, readyText, saidYes } from './bridge';
 import { fieldSlug, plain } from './fields';
@@ -11,7 +12,7 @@ import type { FlowGraph, FlowInbound, FlowNode, FlowPerson } from './types';
 export type SimLine =
   | { from: 'person' | 'comment'; text: string; live?: true; ad?: true }
   /** on: saiu no WhatsApp, em um fluxo que começou no Instagram. */
-  | { from: 'robot'; message: OutMessage; public?: boolean; on?: 'whatsapp' }
+  | { from: 'robot'; message: OutMessage; public?: boolean; on?: 'whatsapp'; agent?: true }
   | { from: 'note'; text: string };
 
 export interface SimState {
@@ -27,6 +28,10 @@ export interface SimState {
   follows: boolean;
   /** Último botão para o WhatsApp que a pessoa recebeu, enquanto ela não chega. `asking`: o robô perguntou se é ela. */
   bridge?: { nodeId: string; asking?: true };
+  /** Etapa do card neste teste. */
+  stage?: string;
+  /** Quanto as respostas da IA custaram neste teste, em US$. */
+  usd?: number;
   /** Já passou do Instagram para o WhatsApp. */
   crossed?: true;
 }
@@ -44,7 +49,18 @@ export const startSim = (platform: FlowPerson['platform'], accountId: string): S
 export interface SimNames {
   stage: (id?: string) => string | undefined;
   flow: (id?: string) => string | undefined;
+  /** Quem responde pelo Agente de IA no teste. Sem isto, o bloco passa para a equipe. */
+  agent?: (turn: AgentTurn, lines: AgentLine[]) => Promise<{ reply: AgentReply; usd: number }>;
 }
+
+/** A conversa como o agente lê: só o que a pessoa viu e escreveu. */
+const linesFor = (lines: SimLine[]): AgentLine[] =>
+  lines.flatMap((l): AgentLine[] => {
+    if (l.from === 'note') return [];
+    if (l.from !== 'robot') return [{ from: 'person', text: l.text }];
+    const buttons = [...(l.message.buttons ?? []), ...(l.message.quickReplies ?? [])].map((b) => b.title);
+    return [{ from: 'robot', text: l.message.text ?? '', ...(buttons.length ? { buttons } : {}) }];
+  });
 
 /** Código do teste: igual para todo mundo, porque nada sai daqui. */
 const TEST_CODE = 'TESTE234';
@@ -52,8 +68,11 @@ const TEST_CODE = 'TESTE234';
 async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars: Record<string, string>, names: SimNames): Promise<SimState> {
   const lines: SimLine[] = [...sim.lines];
   const note = (text: string) => void lines.push({ from: 'note', text });
-  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message: forChannel(sim.person.platform, message), ...(sim.crossed ? { on: 'whatsapp' as const } : {}) });
+  const robot = async (message: OutMessage) => void lines.push({ from: 'robot', message: forChannel(sim.person.platform, message), ...(sim.crossed ? { on: 'whatsapp' as const } : {}), ...(byAgent ? { agent: true as const } : {}) });
   let bridge = sim.bridge;
+  let stage = sim.stage;
+  let usd = sim.usd ?? 0;
+  let byAgent = false;
   const deps: FlowDeps = {
     now: () => Date.now() + sim.ahead,
     random: () => Math.random(),
@@ -69,6 +88,7 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
     makeLead: async ({ name, phone, answers, node }) => {
       const who = [name || sim.person.name, phone || sim.person.phone].filter(Boolean).join(', ');
       note(`Criaria o card em ${names.stage(node.stageId) ?? 'etapa não escolhida'} (${who})`);
+      if (!stage || node.moveExisting) stage = node.stageId;
       for (const [label, value] of Object.entries(answers)) note(`No card: ${label}: ${value}`);
       return 'created';
     },
@@ -85,7 +105,23 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
       note(sim.follows ? 'A pessoa segue a conta.' : 'A pessoa não segue a conta.');
       return sim.follows;
     },
+    stage: async () => stage ?? null,
+    ...(names.agent
+      ? {
+          async agent(turn: AgentTurn) {
+            try {
+              const r = await names.agent!(turn, linesFor(lines));
+              usd += r.usd;
+              return r.reply;
+            } catch (err) {
+              usd += (err as { usd?: number }).usd ?? 0;
+              throw err;
+            }
+          },
+        }
+      : {}),
     onEvent(e) {
+      if (e.kind === 'node') byAgent = flow.nodes.find((n) => n.id === e.nodeId)?.type === 'agent';
       if (e.kind === 'blocked_window') note(sim.person.lastInboundAt ? 'Esta mensagem não sairia: passaram 24 horas desde a última mensagem da pessoa.' : 'Esta mensagem não sairia: quem só comentou recebe uma mensagem até responder.');
       if (e.kind === 'invalid') note('A resposta não está no formato pedido.');
       if (e.kind === 'failed') note(e.detail ?? 'Falhou.');
@@ -107,6 +143,8 @@ async function walk(flow: FlowGraph, sim: SimState, start: FlowNode | null, vars
     ahead: sim.ahead,
     follows: sim.follows,
     ...(bridge ? { bridge } : {}),
+    ...(stage ? { stage } : {}),
+    ...(usd ? { usd } : {}),
     ...(sim.crossed ? { crossed: true as const } : {}),
     visited: [...new Set([...sim.visited, ...r.events.filter((e) => e.kind === 'node' && e.nodeId).map((e) => e.nodeId!)])],
   };
@@ -203,5 +241,6 @@ export function flowFields(nodes: FlowNode[]): { key: string; label: string }[] 
   const own = nodes
     .filter((n) => n.type === 'setField' && (n.data.field || n.data.fieldLabel))
     .map((n) => ({ key: n.data.field || fieldSlug(n.data.fieldLabel!), label: n.data.fieldLabel || n.data.field! }));
+  if (nodes.some((n) => n.type === 'agent')) own.push(...AGENT_FIELDS.map(({ key, label }) => ({ key, label })));
   return [...new Map(own.map((f) => [f.key, f])).values()];
 }

@@ -45,6 +45,7 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 | `push/config`, `subscribe`, `unsubscribe`, `test` | Notificações neste aparelho |
 | `webhooks/zernio` | Recebe mensagens e comentários da Zernio: grava o lead do WhatsApp, dispara o push e, depois de responder, passa pelos fluxos. Sem sessão: confere a assinatura |
 | `webhooks/flows-tick` | Relógio dos fluxos, chamado a cada minuto. Sem sessão: confere com o banco o segredo guardado no Vault |
+| `flows/agent` | Uma resposta do Agente de IA para o botão Testar. Só administrador; não envia nem grava nada |
 | `mcp` | Servidor MCP (leads, resultados, fluxos e modelos, conforme as chaves do painel). Sem cookie de sessão: confere o token OAuth do Supabase Auth. Veja [`mcp.md`](mcp.md) |
 
 As chamadas à Zernio têm tempo limite de 30 s até a resposta começar (120 s em envio de arquivo). Passado o prazo, a rota devolve 504 em JSON (`upstream_timeout`). As três sincronizações têm `maxDuration` de 120 s.
@@ -115,6 +116,7 @@ Revogar o acesso de alguém pode levar até 15 segundos para valer no middleware
 - **Fila dos fluxos:** quando a Zernio recusa por excesso (429, ou o limite por hora da Meta), o motor para naquele bloco com `FlowBusy` e a conversa espera em `flow_sessions` (`waiting = 'time'`, com `fila_em` e `fila_desde` em `vars`). O relógio de cada minuto (`drainDue`) atende em turmas de 25 por até 45 segundos e continua da mesma parte, sem repetir a que já saiu. Desiste depois de 12 horas.
 - **Fluxos:** o motor (`src/lib/flows`) não conhece banco nem rede e é o mesmo do botão Testar. No servidor, `flow_begin` prende uma pessoa por vez e `flow_commit` grava o resultado de uma vez; as duas exigem o `PUSH_WEBHOOK_TOKEN`. Antes de mandar um modelo, `flow_may_message` confere quem pediu para sair, a lista de bloqueio e os limites; sem conseguir conferir, não envia.
 - **Telefone digitado não é confirmado.** Só o número da própria conversa do WhatsApp junta a pessoa a um card que já existe ou tira alguém da lista de bloqueio.
+- **Agente de IA (em teste):** o motor pede a resposta por `deps.agent`, que só o botão Testar fornece. No servidor (`src/lib/server/flows.ts`) ele não existe, então o bloco passa para a equipe, e `validateFlow` impede publicar. As regras que não dependem da IA ficam em `src/lib/agent/rules.ts`; a chamada e a chave, em `src/lib/server/agent.ts`.
 - **Editar e publicar fluxos** é só do administrador (regra do banco). Salvar e publicar conferem a revisão, então ninguém grava por cima da mudança de outra pessoa.
 - **Opções no WhatsApp:** o toque é reconhecido pelo código da opção (`interactiveId`), não pelo texto.
 - **Cabeçalhos** em todas as respostas (`next.config.ts`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy` com `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` e `Permissions-Policy` (câmera, pagamento e USB desligados; microfone e localização só para o próprio app).

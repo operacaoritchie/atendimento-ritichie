@@ -30,9 +30,9 @@ export function momentsOf(nodes: FlowNode[], edges: FlowEdge[]): Map<string, Set
     out.set(id, (out.get(id) ?? new Set()).add(at));
 
     const template = n.type === 'message' && n.data.via === 'template';
-    const talks = (n.type === 'message' && !template) || n.type === 'question' || n.type === 'whatsapp';
+    const talks = (n.type === 'message' && !template) || n.type === 'question' || n.type === 'whatsapp' || n.type === 'agent';
     // Quem chega no WhatsApp acabou de escrever: as 24 horas começam de novo.
-    const waits = !template && (n.type === 'question' || n.type === 'whatsapp' || waitsForOption({ nodes, edges }, id));
+    const waits = !template && (n.type === 'question' || n.type === 'whatsapp' || n.type === 'agent' || waitsForOption({ nodes, edges }, id));
     for (const e of edges) {
       if (e.source !== id) continue;
       if (waits && e.sourceHandle !== TIMEOUT) {

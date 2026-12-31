@@ -108,7 +108,7 @@ describe('consultar fluxos pelo assistente', () => {
     expect(o.etapas).toEqual([{ id: 's1', nome: 'Vendas › Novo lead' }]);
     expect(o.modelos_aprovados).toEqual([{ accountId: 'conta-wa', name: 'modelo05', language: 'pt_BR', body: TEMPLATES[0].components[0].text, variaveis: 1 }]);
     expect(o.contas.map((c) => c.nome)).toEqual(['WhatsApp · Oficial', 'Instagram · @conta.teste']);
-    expect(o.tipos_de_bloco).toHaveLength(14);
+    expect(o.tipos_de_bloco).toHaveLength(15);
   });
 
   it('ensaia a conversa tocando na lista, sem enviar nem gravar', async () => {

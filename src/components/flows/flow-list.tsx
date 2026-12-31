@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Plus, Workflow } from 'lucide-react';
+import { Bot, Plus, Workflow } from 'lucide-react';
 import { CreateFlowDialog } from '@/components/flows/create-flow-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -77,9 +77,16 @@ export function FlowList() {
     <section className="space-y-3.5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Fluxos</h2>
-        <Button className="h-10" disabled={!ctx.ready} onClick={() => setCreating(true)}>
-          <Plus /> Criar fluxo
-        </Button>
+        <div className="flex gap-2">
+          <Button asChild variant="outline" className="h-10">
+            <Link href="/flows/agente">
+              <Bot /> Agente de IA
+            </Link>
+          </Button>
+          <Button className="h-10" disabled={!ctx.ready} onClick={() => setCreating(true)}>
+            <Plus /> Criar fluxo
+          </Button>
+        </div>
       </div>
       {list.isLoading ? (
         <div className="space-y-3">

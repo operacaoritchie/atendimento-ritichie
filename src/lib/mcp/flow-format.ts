@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BLOCK_W, blockHeight, blockSummary, blockTitle, cleanEdges, COL_GAP, connect, freeSpot, newBlock, newId, type Names } from '@/lib/flows/blocks';
+import { BASE_MAX, MAX_REPLIES_LIMIT } from '@/lib/agent/types';
 import { fieldSlug } from '@/lib/flows/fields';
 import { forChannel, LIST_BUTTON, WA_BUTTONS } from '@/lib/flows/message';
 import { channelsAt } from '@/lib/flows/moment';
@@ -59,6 +60,11 @@ export const blockData = z.strictObject({
   phoneField: text(40).optional().describe('lead, message com via template ou whatsapp: campo que guarda o telefone. No whatsapp, reconhece quem apagou o código.'),
   moveExisting: z.boolean().optional().describe('lead: mover quem já está no CRM para esta etapa.'),
   keepButtons: z.boolean().optional().describe('handoff: avisa a equipe sem parar o robô; quem toca em um botão continua o fluxo até alguém da equipe responder. Sem isto, o robô para por 24 horas.'),
+  base: text(BASE_MAX).optional().describe('agent: base aprovada (preços, datas, endereço, regras). O agente só responde o que está aqui. Está em teste: só responde no botão Testar da tela, e o fluxo com ele não publica.'),
+  maxReplies: z.number().int().min(1).max(MAX_REPLIES_LIMIT).optional().describe('agent: quantas respostas dá à mesma pessoa antes de passar para a equipe.'),
+  can: z.strictObject({ answers: z.boolean().optional(), buttons: z.boolean().optional(), notes: z.boolean().optional() }).optional().describe('agent: o que está liberado. answers: responder dúvidas e valores; buttons: mandar botões; notes: anotar área, dia e horário.'),
+  stages: z.array(text(60)).max(50).optional().describe('agent: ids das etapas em que ele responde. Sem isto, todas.'),
+  interestStageId: text(60).optional().describe('agent: id da etapa para onde o card vai quando a pessoa escolhe o dia.'),
   flowId: text(60).optional().describe('goTo: id do fluxo de destino.'),
 });
 

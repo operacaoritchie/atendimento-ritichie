@@ -94,7 +94,7 @@ function Part({ part }: { part: BodyPart }) {
 
 /** Sim em verde; o que deu errado ou ficou sem resposta, em vermelho. */
 const rowTone = (handle?: string) =>
-  handle === 'true' ? 'font-medium text-[#0f7a55] dark:text-[#5fce9f]' : handle === 'false' || handle === 'timeout' || handle === 'invalid' ? 'font-medium text-[#b03a1c] dark:text-[#f0967c]' : handle ? 'font-medium' : 'text-muted-foreground';
+  handle === 'true' ? 'font-medium text-[#0f7a55] dark:text-[#5fce9f]' : handle === 'false' || handle === 'timeout' || handle === 'invalid' || handle === 'opt:urgencia' ? 'font-medium text-[#b03a1c] dark:text-[#f0967c]' : handle ? 'font-medium' : 'text-muted-foreground';
 
 function BlockCard({ data, selected }: NodeProps<BlockNode>) {
   const extra = useContext(ExtraContext)!;
@@ -109,13 +109,14 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
   return (
     <div
       style={{ width: BLOCK_W, height: blockHeight(n), ...(selected || lit ? { boxShadow: `0 0 0 3px ${selected ? 'var(--flow-gold)' : '#2f9e6b'}` } : {}) }}
-      className="relative rounded-[10px] bg-[var(--chat-surface)] text-left text-foreground shadow-sm ring-1 ring-[var(--flow-border)] transition-shadow"
+      className="relative rounded-[10px] bg-[var(--chat-surface)] text-left text-foreground shadow-sm ring-1 ring-[var(--flow-border)] transition-shadow data-[agent]:ring-2 data-[agent]:ring-[#c99a33]"
+      data-agent={n.type === 'agent' || undefined}
     >
       {n.type !== 'trigger' && (
         <Handle type="target" position={Position.Left} className="!size-3 !min-w-0 !border-0 !bg-transparent after:absolute after:-inset-3 after:content-['']" style={{ top: HEAD_H / 2 }} />
       )}
       <div className="flex items-center gap-2 rounded-t-[10px] pr-4 pl-2.5 text-white" style={{ height: HEAD_H, background: color }}>
-        <Icon className="size-4 flex-none" aria-hidden />
+        <Icon className={cn('size-4 flex-none', n.type === 'agent' && 'text-[#f0c766]')} aria-hidden />
         <span className="truncate text-[13px] font-semibold" title={TYPE_LABEL[n.type]}>
           {n.type === 'trigger' && !n.data.label?.trim() ? TYPE_LABEL.trigger : blockTitle(n)}
         </span>
@@ -138,7 +139,7 @@ function BlockCard({ data, selected }: NodeProps<BlockNode>) {
       {rows &&
         outs.map((o) => (
           <div key={o.handle ?? 'main'} className="flex items-center pr-4 pl-2.5 text-xs" style={{ height: OUT_H }}>
-            {o.handle?.startsWith('opt:') ? (
+            {o.handle?.startsWith('opt:') && n.type !== 'agent' ? (
               <span className="flex h-[26px] w-full min-w-0 items-center justify-center rounded-md border border-[var(--flow-border)]! bg-[var(--chat-surface)] px-2 font-medium">
                 <span className="truncate">{o.label}</span>
               </span>

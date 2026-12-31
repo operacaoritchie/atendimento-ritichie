@@ -1,10 +1,11 @@
+import { AGENT_EXITS, AGENT_FIELDS } from '@/lib/agent/types';
 import { WA_TEXT, waNumber } from './bridge';
 import { plain, slotsOf } from './fields';
 import { keywordHit, nextNode } from './match';
 import { WA_BUTTONS, WA_LIST } from './message';
 import { before, channelsAt, momentsOf, onlyOnWhatsapp } from './moment';
 import { waitsForOption } from './run';
-import { durationMs, INVALID, MAX_REPLIES, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
+import { durationMs, INVALID, MAX_REPLIES, optionHandle, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /** Confere o fluxo antes de publicar. Erro impede; aviso só alerta. */
 export interface FlowIssue {
@@ -43,6 +44,8 @@ export function outputsOf(n: FlowNode): { handle?: string; label?: string }[] {
     }
     case 'whatsapp':
       return [{ label: 'Chegou' }, { handle: TIMEOUT, label: 'Não chegou' }];
+    case 'agent':
+      return [...AGENT_EXITS.map((x) => ({ handle: optionHandle(x.id), label: x.label })), ...(n.data.amount ? [{ handle: TIMEOUT, label: 'Não respondeu' }] : [])];
     case 'goTo':
     case 'handoff':
       return [];
@@ -68,7 +71,8 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
     reached.add(id);
     for (const e of edges) if (e.source === id) queue.push(e.target);
   }
-  const fieldsSet = new Set(nodes.filter((n) => n.type === 'setField' && n.data.field).map((n) => n.data.field!));
+  const agents = nodes.filter((n) => n.type === 'agent');
+  const fieldsSet = new Set([...nodes.filter((n) => n.type === 'setField' && n.data.field).map((n) => n.data.field!), ...(agents.length ? AGENT_FIELDS.map((f) => f.key) : [])]);
   const fromComment = triggers.length > 0 && triggers.every((t) => startsByComment(t.data.trigger));
   // Em live não há resposta pública: só conta quem comentou em um post.
   const onPost = new Set<string>();
@@ -94,7 +98,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       const slots = new Set([d.text, d.retryText, ...(d.messages ?? []).map((m) => m.text)].flatMap(slotsOf));
       const past = slots.size ? before(edges, n.id) : new Set<string>();
       for (const key of slots)
-        if (key !== 'nome' && !nodes.some((x) => x.type === 'setField' && x.data.field === key && past.has(x.id))) add('error', `“${nodeName(n)}” repete {{${key}}}, que o fluxo ainda não guardou.`, n);
+        if (key !== 'nome' && !(AGENT_FIELDS.some((f) => f.key === key) && agents.some((a) => past.has(a.id))) && !nodes.some((x) => x.type === 'setField' && x.data.field === key && past.has(x.id))) add('error', `“${nodeName(n)}” repete {{${key}}}, que o fluxo ainda não guardou.`, n);
     }
     switch (n.type) {
       case 'trigger': {
@@ -206,6 +210,15 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
               add('warning', `“${nodeName(n)}”: o texto pronto tem a palavra que começa o fluxo “${other.name}”. Quem apagar o código cai nele.`, n);
         break;
       }
+      case 'agent': {
+        // Fase de teste: a publicação fica travada até o agente poder falar com pessoas de verdade.
+        add('error', 'O Agente de IA está em fase de teste: use o botão Testar. Este fluxo ainda não pode ser publicado.', n);
+        if (!d.base?.trim()) add('error', `“${nodeName(n)}”: escreva a base aprovada. Sem ela, o agente não responde nada.`, n);
+        for (const x of AGENT_EXITS)
+          if (!nextNode({ nodes, edges }, n.id, optionHandle(x.id))) add(x.id === 'urgencia' ? 'error' : 'warning', `“${nodeName(n)}”: ligue a saída “${x.label}”. Sem ela, a conversa só vai para a equipe.`, n);
+        if (d.interestStageId && !known.stageIds.has(d.interestStageId)) add('error', `“${nodeName(n)}”: a etapa escolhida não existe mais.`, n);
+        break;
+      }
       case 'delay':
         if (!d.amount || d.amount <= 0) add('error', 'Diga quanto tempo esperar.', n);
         break;
@@ -262,12 +275,12 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       const n = nodes.find((x) => x.id === id);
       if (!n || seen.has(`${id}:${sent}`)) return;
       seen.add(`${id}:${sent}`);
-      const talks = (n.type === 'message' && n.data.via !== 'template') || n.type === 'question' || n.type === 'whatsapp';
+      const talks = (n.type === 'message' && n.data.via !== 'template') || n.type === 'question' || n.type === 'whatsapp' || n.type === 'agent';
       if (talks && sent && !warned.has(id)) {
         warned.add(id);
         add('warning', `“${nodeName(n)}” pode não sair: quem só comentou recebe uma mensagem até responder. Coloque um botão ou uma Pergunta antes.`, n);
       }
-      const waits = n.type === 'question' || n.type === 'whatsapp' || waitsForOption({ nodes, edges }, id);
+      const waits = n.type === 'question' || n.type === 'whatsapp' || n.type === 'agent' || waitsForOption({ nodes, edges }, id);
       for (const e of edges) if (e.source === id && (!waits || e.sourceHandle === TIMEOUT)) walk(e.target, sent || talks);
     };
     for (const t of triggers) walk(t.id, false);
@@ -282,7 +295,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
     if (!n || state.get(id) === 2 || pauses(n)) return false;
     if (state.get(id) === 1) return true;
     state.set(id, 1);
-    const hit = edges.some((e) => e.source === id && loops(e.target));
+    const hit = edges.some((e) => e.source === id && !(n.type === 'agent' && e.sourceHandle === TIMEOUT) && loops(e.target));
     state.set(id, 2);
     return hit;
   };

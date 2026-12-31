@@ -50,6 +50,7 @@ npm run dev        # http://localhost:4100
 | Variável | Para quê | Obrigatória |
 |---|---|---|
 | `ZERNIO_API_KEY` | Chave da Zernio. Fica só no servidor | Sim |
+| `ANTHROPIC_API_KEY` | Chave da Anthropic, para o bloco Agente de IA dos fluxos. Fica só no servidor | Não |
 | `NEXT_PUBLIC_SUPABASE_URL` | Endereço do projeto Supabase | Sim |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave pública do Supabase (pode ir ao navegador) | Sim |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Notificações push | Só para push |

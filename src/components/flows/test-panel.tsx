@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, FastForward, List, RotateCcw, Send, Smartphone, X } from 'lucide-react';
+import { Bot, ExternalLink, FastForward, List, RotateCcw, Send, Smartphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { FlowContext } from '@/hooks/useFlows';
+import { askInTest, usd } from '@/lib/agent/settings';
 import { LIST_BUTTON } from '@/lib/flows/message';
 import { simArrive, simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
 import { startsByComment, type FlowGraph } from '@/lib/flows/types';
@@ -14,6 +15,7 @@ import { cn } from '@/lib/utils';
 export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; ctx: FlowContext; onVisited: (ids: string[]) => void; onClose: () => void }) {
   const trigger = flow.nodes.find((n) => n.type === 'trigger')?.data;
   const kind = startsByComment(trigger?.trigger) ? 'comment' : 'message';
+  const hasAgent = flow.nodes.some((n) => n.type === 'agent');
   const live = trigger?.trigger === 'live';
   const hasAd = flow.nodes.some((n) => n.type === 'trigger' && n.data.trigger === 'ad');
   const [viaAd, setViaAd] = useState(trigger?.trigger === 'ad');
@@ -24,6 +26,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
   const [sim, setSim] = useState<SimState>(fresh);
   const [text, setText] = useState(trigger?.keywords?.[0]?.value ?? 'Oi');
   const [busy, setBusy] = useState(false);
+  const names = { ...ctx.names, agent: askInTest };
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Com chaves: no Chrome novo o scrollIntoView devolve uma promessa, e o React a trataria como limpeza.
@@ -42,14 +45,14 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
       setBusy(false);
     }
   }
-  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message', live, ad: fromAd && s.lines.length === 0 }, ctx.names));
+  const say = (t: string, payload?: string) => run((s) => simSay(flow, s, { text: t, payload, kind: commenting ? 'comment' : 'message', live, ad: fromAd && s.lines.length === 0 }, names));
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-start justify-between gap-2 p-4 pb-3">
         <div>
           <h2 className="text-base font-bold">Testar</h2>
-          <p className="mt-1 text-[13px] leading-normal text-muted-foreground">Escreva como se fosse a pessoa. Nada é enviado nem gravado.</p>
+          <p className="mt-1 text-[13px] leading-normal text-muted-foreground">Escreva como se fosse a pessoa. {hasAgent ? 'Nada é enviado a ninguém. Cada resposta do agente usa créditos da IA.' : 'Nada é enviado nem gravado.'}</p>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar o teste" className="-mt-1 -mr-2 size-11">
           <X className="size-4" />
@@ -68,6 +71,11 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             </p>
           ) : l.from === 'robot' ? (
             <div key={i} className="max-w-[85%] space-y-1.5">
+              {l.agent && (
+                <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                  <Bot className="size-3.5" aria-hidden /> Agente de IA
+                </p>
+              )}
               {l.public && <p className="text-xs text-muted-foreground">Resposta no comentário</p>}
               <div className="w-fit rounded-xl rounded-bl-sm border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 py-2 text-sm whitespace-pre-wrap">
                 {l.message.mediaUrl && <span className="block text-xs text-muted-foreground">{{ image: 'Imagem', video: 'Vídeo', audio: 'Áudio', file: 'PDF' }[l.message.mediaType ?? 'image']}</span>}
@@ -100,6 +108,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             </div>
           ),
         )}
+        {busy && hasAgent && <p className="w-fit rounded-xl bg-[var(--chat-surface)] px-3 py-2 text-[13px] text-muted-foreground">Respondendo…</p>}
         <div ref={end} />
       </div>
       <div className="space-y-2 p-3">
@@ -117,16 +126,16 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
         )}
         {sim.bridge && !sim.bridge.asking && (
           <>
-            <Button className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, true, ctx.names))}>
+            <Button className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, true, names))}>
               <Smartphone /> A pessoa chegou no WhatsApp
             </Button>
-            <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, false, ctx.names))}>
+            <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simArrive(flow, s, false, names))}>
               Chegou, mas apagou o código
             </Button>
           </>
         )}
         {sim.wait?.wakeAt && (
-          <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simWait(flow, s, ctx.names))}>
+          <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void run((s) => simWait(flow, s, names))}>
             <FastForward /> {sim.wait.nodeId === sim.bridge?.nodeId ? 'A pessoa não chegou' : sim.wait.waiting === 'time' ? 'Pular a espera' : 'A pessoa não respondeu'}
           </Button>
         )}
@@ -145,6 +154,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
             <Send className="size-4" />
           </Button>
         </form>
+        {!!sim.usd && <p className="text-xs text-muted-foreground">Custo da IA neste teste: {usd(sim.usd)} (estimado)</p>}
         <Button
           variant="ghost"
           size="sm"

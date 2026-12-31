@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import { BlockIcon } from '@/components/flows/block-icon';
 import { AdPicker } from '@/components/flows/ad-picker';
@@ -17,6 +18,7 @@ import { fieldSlug } from '@/lib/flows/fields';
 import { WA_TEXT } from '@/lib/flows/bridge';
 import { WA_BUTTONS, WA_LIST } from '@/lib/flows/message';
 import { channelsAt, momentsOf, onlyOnWhatsapp } from '@/lib/flows/moment';
+import { BASE_MAX, MAX_REPLIES_DEFAULT, MAX_REPLIES_LIMIT, type AgentCan } from '@/lib/agent/types';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
 import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, startsByComment, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
@@ -137,6 +139,76 @@ function WhatsappForm({ d, set, fields }: { d: FlowNodeData; set: (p: FlowNodeDa
       </Field>
       <Duration label="Quanto tempo esperar a pessoa chegar" data={d} onChange={set} />
       <Note>Quem chega depois desse tempo ainda continua o fluxo, desde que seja em até 24 horas e a equipe não tenha assumido.</Note>
+    </>
+  );
+}
+
+const AGENT_CAN: { key: keyof AgentCan; label: string }[] = [
+  { key: 'answers', label: 'Responder dúvidas e valores' },
+  { key: 'buttons', label: 'Mandar botões de dia e horário' },
+  { key: 'notes', label: 'Anotar área, dia e horário no card' },
+];
+
+function AgentForm({ d, set, ctx }: { d: FlowNodeData; set: (p: FlowNodeData) => void; ctx: FlowContext }) {
+  const stages = d.stages ?? [];
+  const limited = d.stages !== undefined;
+  return (
+    <>
+      <Field label="Base aprovada" hint="Preços, datas, endereço e regras. O agente só responde o que está aqui; o resto vai para a equipe.">
+        <textarea className={areaClass} rows={12} maxLength={BASE_MAX} value={d.base ?? ''} onChange={(e) => set({ base: e.target.value })} />
+      </Field>
+      <Field label="Máximo de respostas" hint="Depois disso, a conversa vai para a equipe.">
+        <Input
+          className={inputClass}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_REPLIES_LIMIT}
+          placeholder={String(MAX_REPLIES_DEFAULT)}
+          value={d.maxReplies || ''}
+          onChange={(e) => set({ maxReplies: Math.min(MAX_REPLIES_LIMIT, Math.max(0, Math.floor(Number(e.target.value)))) || undefined })}
+        />
+      </Field>
+      <Duration label="Quanto tempo esperar a resposta" optional data={d} onChange={set} />
+      <fieldset>
+        <legend className="text-sm font-medium">O que ele pode fazer</legend>
+        {AGENT_CAN.map((c) => (
+          <label key={c.key} className={check}>
+            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={!!d.can?.[c.key]} onChange={(e) => set({ can: { ...d.can, [c.key]: e.target.checked } })} />
+            {c.label}
+          </label>
+        ))}
+        <label className={check}>
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={d.interestStageId !== undefined} onChange={(e) => set({ interestStageId: e.target.checked ? '' : undefined })} />
+          Mudar a etapa do card quando a pessoa escolher o dia
+        </label>
+        {d.interestStageId !== undefined && (
+          <div className="grid gap-2 pl-6">
+            <StageFields ctx={ctx} stageId={d.interestStageId} onChange={(id) => set({ interestStageId: id })} />
+          </div>
+        )}
+      </fieldset>
+      <fieldset>
+        <legend className="text-sm font-medium">Onde ele responde</legend>
+        <label className={check}>
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={limited} onChange={(e) => set({ stages: e.target.checked ? [] : undefined })} />
+          Só em algumas etapas
+        </label>
+        {limited &&
+          ctx.pipelines.map((p) => (
+            <details key={p.id} className="pl-6" open={ctx.open.some((s) => s.pipeline_id === p.id && stages.includes(s.id)) || undefined}>
+              <summary className="min-h-9 cursor-pointer py-2 text-[13px] font-medium">{p.name}</summary>
+              {ctx.open.filter((s) => s.pipeline_id === p.id).sort((a, b) => a.position - b.position).map((s) => (
+                <label key={s.id} className={check}>
+                  <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={stages.includes(s.id)} onChange={(e) => set({ stages: e.target.checked ? [...stages, s.id] : stages.filter((x) => x !== s.id) })} />
+                  {s.name}
+                </label>
+              ))}
+            </details>
+          ))}
+        {limited && !stages.length && <Note>Marque pelo menos uma etapa. Sem marcar, ele responde em todas.</Note>}
+      </fieldset>
+      <Note>Antes de cada resposta, o CRM confere PARAR e urgência. Quando a equipe assume, o agente fica quieto. O limite de gasto e as regras fixas estão na <Link href="/flows/agente" className="font-medium text-primary underline">tela do agente</Link>.</Note>
     </>
   );
 }
@@ -572,6 +644,7 @@ export function BlockPanel({ node: n, nodes, edges, ctx, flowId, issues, onChang
         <Input className={inputClass} maxLength={60} autoComplete="off" placeholder={blockTitle({ ...n, data: { ...d, label: undefined } })} value={d.label ?? ''} onChange={(e) => set({ label: e.target.value || undefined })} />
       </Field>
 
+      {n.type === 'agent' && <AgentForm d={d} set={set} ctx={ctx} />}
       {n.type === 'trigger' && <TriggerForm d={d} set={set} ctx={ctx} />}
       {n.type === 'message' && <SendBy d={d} set={set} at={at} />}
       {n.type === 'message' && d.via === 'template' ? (

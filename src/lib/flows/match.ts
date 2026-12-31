@@ -108,5 +108,7 @@ export function nextNode(flow: Pick<FlowGraph, 'nodes' | 'edges'>, nodeId: strin
   return (edge && flow.nodes.find((n) => n.id === edge.target)) ?? null;
 }
 
+/** Botão que o agente mandou volta para o próprio agente. */
+const agentOf = (e: FlowEntry): FlowNode | undefined => e.flow.nodes.find((n) => n.id === e.nodeId && n.type === 'agent');
 /** Por onde segue quem tocou em um botão: a saída dele ou, se ela não leva a lugar nenhum, “Outra resposta”. */
-export const entryStart = (e: FlowEntry): FlowNode | null => nextNode(e.flow, e.nodeId, e.handle) ?? (e.handle ? nextNode(e.flow, e.nodeId) : null);
+export const entryStart = (e: FlowEntry): FlowNode | null => agentOf(e) ?? nextNode(e.flow, e.nodeId, e.handle) ?? (e.handle ? nextNode(e.flow, e.nodeId) : null);
