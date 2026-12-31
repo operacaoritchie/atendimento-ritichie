@@ -18,7 +18,7 @@ API da Zernio  ->  WhatsApp oficial, Instagram, Meta (conversões e formulários
 - **As conversas não ficam no banco**, com uma exceção: as últimas falas de quem conversa com o [Agente de IA](agente-de-ia.md#dados-e-privacidade). A lista e as mensagens são lidas ao vivo da Zernio pelas rotas `/api/*`, que anexam a chave no servidor. A chave nunca vai ao navegador.
 - **O CRM fica no Supabase:** equipe, etapas, leads, notas, histórico, etiquetas, metas, automações, fila de eventos da Meta e o livro-caixa de mensagens (só metadados, sem o texto).
 - **O navegador fala direto com o Supabase** para os dados do CRM. Quem protege esses dados são as regras de acesso por linha (RLS) do banco, não o servidor do app.
-- **A única tarefa agendada é o relógio dos fluxos**, chamado a cada minuto pelo banco. As sincronizações rodam enquanto alguém está com o CRM aberto. Os pontos que recebem chamadas de fora do navegador são quatro: o webhook da Zernio, o áudio das ligações, o relógio dos fluxos e o servidor MCP (`/api/mcp`).
+- **A única tarefa agendada que chama o servidor é o relógio dos fluxos**, a cada minuto, pelo banco. Outras duas rodam só dentro do banco, uma vez por dia: a limpeza do histórico de tarefas e a da memória do Agente de IA. As sincronizações rodam enquanto alguém está com o CRM aberto. Os pontos que recebem chamadas de fora do navegador são quatro: o webhook da Zernio, o áudio das ligações, o relógio dos fluxos e o servidor MCP (`/api/mcp`).
 
 ## Organização do código
 
@@ -57,7 +57,7 @@ A Zernio aceita um número fixo de chamadas por minuto, dividido entre tudo que 
 
 ## Banco de dados
 
-Tudo está em `supabase/migrations/`, em 50 arquivos, para rodar em ordem.
+Tudo está em `supabase/migrations/`, em 51 arquivos, para rodar em ordem.
 
 | Tabela | Para quê |
 |---|---|

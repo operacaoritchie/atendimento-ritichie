@@ -13,5 +13,7 @@ union all select 'relógio dos fluxos agendado',
        exists (select 1 from cron.job where jobname = 'flows-tick' and active and command not like '%<<%')
 union all select 'limpeza do histórico agendada',
        exists (select 1 from cron.job where jobname = 'limpar-historico-do-cron' and active)
+union all select 'limpeza da memória do Agente de IA agendada',
+       exists (select 1 from cron.job where jobname = 'limpar-memoria-do-agente' and active)
 union all select 'existe um administrador aprovado',
        exists (select 1 from public.team_members where role = 'admin' and approved);

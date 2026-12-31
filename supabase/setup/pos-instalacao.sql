@@ -46,3 +46,6 @@ $job$);
 -- 6. O histórico do pg_cron não se limpa sozinho.
 select cron.schedule('limpar-historico-do-cron', '17 6 * * *',
   $job$delete from cron.job_run_details where end_time < now() - interval '7 days'$job$);
+
+-- 7. A memória do Agente de IA sai 7 dias depois que a conversa termina.
+select cron.schedule('limpar-memoria-do-agente', '27 6 * * *', $job$select private.agent_forget()$job$);

@@ -147,15 +147,16 @@ A opção **Só em algumas etapas** por enquanto só vale no botão Testar. No W
 | `agent_replies` | Cada pedido à IA e cada áudio: origem, ação, resposta, erro e custo |
 | `agent_may_reply`, `agent_log`, `agent_test_restart`, `flow_last_session` | Só para o servidor, com o segredo do webhook |
 | `agent_status`, `agent_log_test` | Para a tela, só administrador |
+| `private.agent_forget` | Limpeza diária da memória das conversas, na tarefa `limpar-memoria-do-agente` |
 
 As duas tabelas têm RLS e só o administrador lê. Ninguém grava em `agent_replies` direto. Ao chegar no limite, `agent_record` desliga o agente na mesma operação e a equipe recebe um aviso no celular, uma vez.
 
-Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql` e `20261231180000_flow_last_session.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
+Migrações: `20261231150000_agent_test_mode.sql`, `20261231160000_agent_by_word.sql`, `20261231180000_flow_last_session.sql` e `20261231190000_agent_forget.sql`. A primeira criou uma lista de números autorizados que a segunda retirou.
 
 ## Dados e privacidade
 
 - **Chave:** `ANTHROPIC_API_KEY`, só no servidor. Sem ela, toda conversa vai para a equipe. A transcrição não tem chave: o servidor se identifica com o token do próprio deploy na Vercel.
-- **Texto da conversa:** as últimas 40 falas ficam em `flow_sessions.vars`, para o agente se lembrar do que foi dito. É a exceção à regra de que as conversas não ficam no banco. Só as funções do banco leem, e hoje **não há limpeza automática**.
+- **Texto da conversa:** as últimas 40 falas ficam em `flow_sessions.vars`, para o agente se lembrar do que foi dito. É a exceção à regra de que as conversas não ficam no banco. Só as funções do banco leem. Todo dia, às 3h27 de Brasília, `private.agent_forget` apaga a memória das conversas **encerradas há mais de 7 dias**, o prazo em que "Devolver ao robô" ainda a usa. A linha fica, para os números do fluxo. Conversa aberta não é limpa, mesmo parada há muito tempo.
 - **Registro (`agent_replies`):** guarda o que o agente respondeu, não o que a pessoa escreveu.
 - **Foto, PDF e áudio:** baixados na hora, enviados para leitura e não guardados. O tipo é conferido pelo conteúdo, e a chave da Zernio só vai para a Zernio.
 - **Áudio:** vai para um provedor que não treina com o que recebe. No registro ficam só a duração e o custo.
@@ -181,6 +182,7 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 | 8 | Foto, arquivo, áudio e **Nova mensagem** da equipe também param o robô |
 | 9 | Mensagens seguidas em uma resposta só |
 | 10 | Só o emoji da águia, e só oferece explicar o que está na base |
+| 11 | Limpeza diária da memória das conversas encerradas |
 
 ## Limites conhecidos
 
