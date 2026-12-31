@@ -6,13 +6,14 @@ import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/li
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { AGENT_MEDIA_REPLY, AUDIO_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
-import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
+import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, renewAgent, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
 import { type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import { supportsTyping } from '@/lib/capabilities';
 import { teamCallPayload } from '@/lib/push';
 import type { ReadFiles } from '@/lib/server/agent-files';
-import { liveAgent, openFlows, readForAgent, readTalk, restartTest, TALK, usesAgent, writeTalk } from '@/lib/server/agent-live';
+import { pickUp, readConversation, type LastSession } from '@/lib/server/agent-return';
+import { liveAgent, mayReply, openFlows, readForAgent, readTalk, restartTest, TALK, usesAgent, writeTalk } from '@/lib/server/agent-live';
 import { pushToTeam } from '@/lib/server/push-team';
 import { zernioFetch } from '@/lib/server/zernio';
 import { buildCtaUrlBody, buildListBody } from '@/lib/whatsapp/interactive';
@@ -263,8 +264,13 @@ async function runAll(
 }
 
 async function commit(db: SupabaseClient, token: string, person: FlowPerson, result: Record<string, unknown>) {
-  const { error } = await db.rpc('flow_commit', { p_token: token, p_person: person.id, p_result: result });
-  if (error) throw new Error(`flow_commit: ${error.message}`);
+  for (let i = 0; ; i++) {
+    const { error } = await db.rpc('flow_commit', { p_token: token, p_person: person.id, p_result: result });
+    if (!error) return;
+    // Cancelado por demora, nada foi gravado: repetir é seguro, e sem isso a pessoa perdia o lugar na conversa.
+    if (error.code !== '57014' || i >= TIMEOUT_WAITS_MS.length) throw new Error(`flow_commit: ${error.message}`);
+    await wait(TIMEOUT_WAITS_MS[i]);
+  }
 }
 
 const outcomeRow = (o: Outcome, sessionId: string | null) => ({
@@ -352,11 +358,14 @@ export async function handleInbound(db: SupabaseClient, token: string, event: Fl
     if (i) await wait(1000);
     begin = await callBegin(db, token, event);
   }
-  if (begin.status !== 'ok') return begin.status;
+  return begin.status === 'ok' ? respond(db, token, event, begin) : begin.status;
+}
+
+/** Responde com a pessoa já presa, e a solta no fim. `result`: o que fica gravado se nada mudar no caminho. */
+async function respond(db: SupabaseClient, token: string, event: FlowInbound, begin: Extract<Begin, { status: 'ok' }>, result: Record<string, unknown> = {}): Promise<string> {
   const { person, first, session } = begin;
   let flows = begin.flows;
 
-  let result: Record<string, unknown> = {};
   let did = 'ignored';
   /** Avisa a equipe sem parar o robô. */
   let tellTeam = false;
@@ -557,6 +566,77 @@ export async function startFlow(db: SupabaseClient, token: string, event: FlowIn
   } finally {
     await commit(db, token, person, result);
     if (result.handoff || result.callTeam) await callTeam(db, token, person, event.text);
+  }
+}
+
+/** Quem clicou espera a tela: aqui o robô desiste antes. */
+const RETURN_TRIES = 8;
+
+export interface RobotReturn {
+  /**
+   * `none`: não era conversa do agente, só saiu a pausa. `closed`: era, mas ele está desligado ou no limite.
+   * `waiting`: ele continua quando a pessoa escrever. `answering`: falta chamar `answer`.
+   */
+  agent: 'busy' | 'none' | 'closed' | 'waiting' | 'answering';
+  /** Ficou uma mensagem da pessoa sem resposta. */
+  pending?: boolean;
+  answer?: () => Promise<unknown>;
+}
+
+/**
+ * "Devolver ao robô". `user`: o banco com a pessoa logada, que é quem tira a pausa. A conversa do Agente de IA terminou
+ * quando a equipe entrou; aqui ela é reaberta com tudo o que foi dito. Com `mayAnswer`, o agente também responde o que ficou parado.
+ */
+export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | null, token: string | undefined, at: { accountId: string; conversationId: string }, mayAnswer: boolean): Promise<RobotReturn> {
+  const where = { p_account: at.accountId, p_conversation: at.conversationId };
+  const unpause = async () => {
+    const { error } = await user.rpc('flow_robot_resume', where);
+    if (error) throw new Error(`flow_robot_resume: ${error.message}`);
+  };
+  const only = async (): Promise<RobotReturn> => {
+    await unpause();
+    return { agent: 'none' };
+  };
+  if (!db || !token) return only();
+  const found = await db.rpc('flow_last_session', { p_token: token, ...where });
+  if (found.error) throw new Error(`flow_last_session: ${found.error.message}`);
+  const last = found.data as LastSession | null;
+  const node = last?.flow.nodes.find((n) => n.type === 'agent' && n.id === last.nodeId) ?? last?.flow.nodes.find((n) => n.type === 'agent');
+  if (!last || !node) return only();
+
+  let messages = await readConversation(at.accountId, at.conversationId);
+  const newest = messages.findLast((m) => m.direction === 'incoming');
+  if (!newest) return only();
+  const event: FlowInbound = { ...at, eventId: null, kind: 'message', platform: 'whatsapp', username: null, name: null, phone: null, text: '', payload: null, at: newest.createdAt };
+  let begin: Begin = { status: 'busy' };
+  for (let i = 0; begin.status === 'busy' && i < RETURN_TRIES; i++) {
+    if (i) await wait(1000);
+    begin = await callBegin(db, token, event);
+  }
+  if (begin.status === 'busy') return { agent: 'busy' };
+  if (begin.status !== 'ok') return only();
+  const person = { ...begin.person, paused: false };
+
+  let result: Record<string, unknown> = {};
+  let answering = false;
+  try {
+    // Ela escreveu entre a leitura e a trava: essa mensagem também conta.
+    if (Date.parse(person.lastInboundAt ?? '') > Date.parse(newest.createdAt)) messages = await readConversation(at.accountId, at.conversationId);
+    await unpause();
+    if (person.optedOut || begin.session || !begin.flows.some((f) => f.id === last.flow.id)) return { agent: 'none' };
+    if ((await mayReply(db, token, person)) !== 'ok') return { agent: 'closed' };
+    const { talk, left, pending } = pickUp(messages, last);
+    const now = !!pending && mayAnswer;
+    const vars: Record<string, string> = { ...renewAgent(last.vars, node.id), [TALK]: writeTalk(now ? talk : [...talk, ...left]) };
+    delete vars[MEDIA_AT];
+    // Sem prazo: o agente espera a pessoa escrever, sem mandar lembrete.
+    result = { session: { flowId: last.flow.id, version: last.flow.version, status: 'waiting', nodeId: node.id, waiting: 'reply', wakeAt: null, vars } };
+    if (!now) return { agent: 'waiting', pending: !!pending };
+    answering = true;
+    const held = { ...begin, person, first: false, session: { id: last.id, nodeId: node.id, waiting: 'reply' as const, vars, flow: last.flow } };
+    return { agent: 'answering', pending: true, answer: () => respond(db, token, { ...event, ...pending }, held, result) };
+  } finally {
+    if (!answering) await commit(db, token, person, result);
   }
 }
 

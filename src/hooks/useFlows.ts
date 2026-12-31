@@ -283,11 +283,14 @@ export function useRobotPause(accountId?: string, conversationId?: string) {
     },
   });
   const resume = useMutation({
-    mutationFn: async () => {
-      const { error } = await createClient().rpc('flow_robot_resume', { p_account: accountId, p_conversation: conversationId });
-      fail(error);
+    mutationFn: () =>
+      apiFetch<{ agent: string }>(`/api/conversations/${encodeURIComponent(conversationId!)}/robot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId }) }),
+    onSuccess: ({ agent }) => {
+      queryClient.setQueryData(key, null);
+      if (agent === 'answering') toast.success('Conversa devolvida. O agente responde em instantes.');
+      else if (agent === 'waiting') toast.success('Conversa devolvida. O agente continua quando a pessoa escrever.');
+      else if (agent === 'closed') toast.warning('O Agente de IA está desligado ou no limite do mês. Ele não vai responder esta pessoa.');
     },
-    onSuccess: () => queryClient.setQueryData(key, null),
     onError: (err) => toast.error(message(err, 'Não foi possível devolver a conversa ao robô')),
   });
   return { pausedUntil: paused.data ?? null, resume };

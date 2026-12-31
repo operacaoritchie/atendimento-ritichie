@@ -20,7 +20,7 @@ const CLOSED: Record<Exclude<May, 'ok'>, string> = {
   limit: 'O Agente de IA chegou ao limite de gasto do mês.',
 };
 
-async function mayReply(db: SupabaseClient, token: string, person: FlowPerson): Promise<May> {
+export async function mayReply(db: SupabaseClient, token: string, person: FlowPerson): Promise<May> {
   const { data, error } = await db.rpc('agent_may_reply', { p_token: token, p_person: person.id });
   if (error) console.error('agente de IA: conferência', error.message);
   return error ? 'off' : (data as May);

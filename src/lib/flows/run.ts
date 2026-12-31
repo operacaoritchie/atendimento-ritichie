@@ -122,6 +122,13 @@ function agentMemo(raw?: string): { replies: number; notes: AgentNotes } {
     return { replies: 0, notes: NO_NOTES };
   }
 }
+/** A equipe devolveu a conversa: o agente mantém o que anotou, e a conta de respostas recomeça. */
+export function renewAgent(vars: Record<string, string>, nodeId: string): Record<string, string> {
+  const out = { ...vars, [agentKey(nodeId)]: JSON.stringify({ ...agentMemo(vars[agentKey(nodeId)]), replies: 0 }) };
+  delete out[QUEUED_AT];
+  delete out[QUEUED_SINCE];
+  return out;
+}
 export const asksAgain = (d: Pick<FlowNodeData, 'fieldType' | 'retryText'>): boolean => !!d.retryText?.trim() && !!d.fieldType && d.fieldType !== 'text';
 
 /** A pergunta que trouxe a resposta até este bloco, mesmo com condições no meio. */

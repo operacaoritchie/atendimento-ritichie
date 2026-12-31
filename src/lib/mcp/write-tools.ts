@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { canMove, canViewResults } from '@/lib/crm-access';
 import { LOST_REASONS, WON_REASONS } from '@/lib/crm-reasons';
 import type { Lead, Pipeline, PipelineStage, StageKind, Tag } from '@/lib/crm-types';
+import { returnToRobot } from '@/lib/server/flows';
+import { sessionlessDb } from '@/lib/server/server-leads';
 import { loadMcpSettings } from './settings';
 import { McpToolError, conversationsOf, norm, type McpContext } from './tools';
 
@@ -274,19 +276,24 @@ export async function devolverAoRobo(ctx: McpContext, args: { id: string }) {
   await needWrite(ctx);
   const lead = await loadLead(ctx.db, args.id);
   const back: string[] = [];
+  let waiting = false;
   for (const c of await conversationsOf(ctx.db, lead)) {
     const where = { p_account: c.account_id, p_conversation: c.conversation_id };
     const paused = await ctx.db.rpc('flow_robot_paused', where);
     dbFail(paused.error, 'ler a situação do robô');
     if (!paused.data) continue;
-    const { error } = await ctx.db.rpc('flow_robot_resume', where);
-    dbFail(error, 'devolver a conversa ao robô');
+    // Pelo assistente o agente não escreve na hora: ele continua na próxima mensagem da pessoa.
+    const r = await returnToRobot(ctx.db, sessionlessDb(), process.env.PUSH_WEBHOOK_TOKEN, { accountId: c.account_id, conversationId: c.conversation_id }, false).catch(() => {
+      throw new McpToolError('Não foi possível devolver a conversa ao robô agora.');
+    });
+    if (r.agent === 'busy') throw new McpToolError('O robô está atendendo esta pessoa agora. Tente de novo em instantes.');
+    waiting ||= !!r.pending || r.agent === 'closed';
     back.push(c.platform === 'instagram' ? 'Instagram' : 'WhatsApp');
   }
   return {
     lead: lead.name ?? 'Sem nome',
     alterado: back.length > 0,
-    ...(back.length ? { robo_voltou_em: back } : { aviso: 'O robô não estava parado nas conversas deste lead.' }),
+    ...(back.length ? { robo_voltou_em: back, ...(waiting ? { aviso: 'A última mensagem da pessoa pode estar sem resposta. A equipe precisa responder, ou o Agente de IA continua quando ela escrever de novo, se estiver ligado.' } : {}) } : { aviso: 'O robô não estava parado nas conversas deste lead.' }),
   };
 }
 
