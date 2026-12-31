@@ -265,6 +265,8 @@ describe('botão Testar', () => {
   });
 });
 
+it('a IA é avisada de só oferecer o que está na base', () => expect(systemPrompt(BASE, ALL)).toContain('Só ofereça explicar o que está na base'));
+
 describe('emoji', () => {
   it.each([
     ['Que bom! 😊', 'Que bom!'], ['Combinado 🦅', 'Combinado 🦅'], ['Oi 👋🏽, tudo bem ❤️?', 'Oi, tudo bem?'], ['Família 👨‍👩‍👧 e 🇧🇷 aqui', 'Família e aqui'],
