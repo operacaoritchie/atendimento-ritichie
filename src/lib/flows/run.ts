@@ -1,4 +1,5 @@
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
+import { typingMs } from '@/lib/agent/typing';
 import { AGENT_FIELDS, MAX_REPLIES_DEFAULT, NO_NOTES, type AgentExit, type AgentNotes, type AgentReply, type AgentTurn } from '@/lib/agent/types';
 import { readyText, waLink, waNumber } from './bridge';
 import { fillText, firstName, hasLink, parseField, plain } from './fields';
@@ -361,6 +362,13 @@ export async function runFlow(input: {
   let part = 0;
   let queued = false;
   let pauseLeft = PAUSE_BUDGET_MS;
+  /** Fluxo com o agente fala no ritmo de quem digita, também nas mensagens prontas. */
+  const typed = flow.nodes.some((n) => n.type === 'agent');
+  async function rest(wanted: number) {
+    const ms = Math.min(wanted, Math.max(GAP_MS, pauseLeft));
+    pauseLeft -= ms;
+    await deps.sleep(ms);
+  }
   const leaveQueue = () => {
     part = 0;
     queued = false;
@@ -401,15 +409,11 @@ export async function runFlow(input: {
               if (quick) msg.quickReplies = options.map((o) => ({ title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
               else msg.buttons = options.map((o) => (o.url ? { title: o.title, url: o.url } : { title: o.title, payload: optionPayload(flow.id, n.id, o.id) }));
             }
-            const wait = pause ? Math.min(MAX_PAUSE, pause) * 1000 : GAP_MS;
+            const wait = pause ? Math.min(MAX_PAUSE, pause) * 1000 : typed ? typingMs(msg.text ?? '') : GAP_MS;
             queue.push(...parts(person.platform, msg).map((message, j) => ({ message, wait: j ? GAP_MS : wait })));
           }
           for (let i = part; i < queue.length; i++) {
-            if (i > part) {
-              const ms = Math.min(queue[i].wait, Math.max(GAP_MS, pauseLeft));
-              pauseLeft -= ms;
-              await deps.sleep(ms);
-            }
+            if (i > part) await rest(queue[i].wait);
             part = i;
             await deliver(n, queue[i].message);
           }
@@ -546,7 +550,11 @@ export async function runFlow(input: {
             if (!hadDay && memo.notes.day && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: true });
           }
           if (!exit && reply) {
-            await deliver(n, { text: reply.text, ...(reply.buttons.length ? { buttons: reply.buttons.map((title, i) => ({ title, payload: optionPayload(flow.id, n.id, `r${i}`) })) } : {}) });
+            for (const [i, text] of reply.texts.entries()) {
+              if (i) await rest(typingMs(text));
+              const last = i === reply.texts.length - 1 && reply.buttons.length > 0;
+              await deliver(n, { text, ...(last ? { buttons: reply.buttons.map((title, j) => ({ title, payload: optionPayload(flow.id, n.id, `r${j}`) })) } : {}) });
+            }
             memo.replies++;
           }
           out.vars[agentKey(n.id)] = JSON.stringify(memo);

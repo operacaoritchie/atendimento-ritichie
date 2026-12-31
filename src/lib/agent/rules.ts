@@ -1,4 +1,5 @@
 import { plain } from '@/lib/flows/fields';
+import { bubbles } from './typing';
 import { NO_NOTES, type AgentCan, type AgentExit, type AgentNotes, type AgentReply } from './types';
 
 /** O que não depende da IA: urgência e pedido de pessoa antes dela, e a conferência do que ela escreveu depois. */
@@ -66,13 +67,13 @@ export const REPLY_SCHEMA = {
   type: 'object',
   properties: {
     acao: { type: 'string', enum: Object.keys(ACTIONS), description: 'responder: continua a conversa. Os outros valores encerram a sua parte.' },
-    resposta: { type: 'string', description: 'Mensagem para a pessoa. Só é enviada quando acao é responder.' },
+    mensagens: { type: 'array', items: { type: 'string' }, description: 'De 1 a 3 mensagens curtas para a pessoa, na ordem. Só saem quando acao é responder.' },
     botoes: { type: 'array', items: { type: 'string' }, description: 'Até 3 botões de até 20 letras. Vazio quando não ajuda.' },
     area: { type: 'string', description: 'O que a pessoa quer melhorar, se ela disse. Senão, vazio.' },
     dia: { type: 'string', description: 'O dia que a pessoa escolheu, com a data, igual à base. Senão, vazio.' },
     horario: { type: 'string', description: 'O horário que a pessoa escolheu, igual à base. Senão, vazio.' },
   },
-  required: ['acao', 'resposta', 'botoes', 'area', 'dia', 'horario'],
+  required: ['acao', 'mensagens', 'botoes', 'area', 'dia', 'horario'],
   additionalProperties: false,
 } as const;
 
@@ -99,11 +100,11 @@ export function readReply(raw: string, base: string, can: AgentCan): AgentReply 
     day: datesIn(day).length && datesIn(day).every((d) => dates.has(d)) ? day : '',
     time: hoursIn(time).length && hoursIn(time).every((h) => hours.has(h)) ? time : '',
   };
-  if (exit) return { exit, text: '', buttons: [], notes };
-  const text = typeof v.resposta === 'string' ? v.resposta.trim() : '';
-  if (!text) throw new Error('A IA não escreveu a resposta.');
+  if (exit) return { exit, texts: [], buttons: [], notes };
+  const texts = bubbles(Array.isArray(v.mensagens) ? v.mensagens.filter((m): m is string => typeof m === 'string') : []);
+  if (!texts.length) throw new Error('A IA não escreveu a resposta.');
   const titles = can.buttons && Array.isArray(v.botoes) ? [...new Set(v.botoes.map((b) => clean(b, 60)).filter((b) => b && b.length <= BUTTON_MAX))].slice(0, MAX_BUTTONS) : [];
-  const reason = unsafe([text, ...titles].join('\n'), base);
+  const reason = unsafe([...texts, ...titles].join('\n'), base);
   if (reason) throw new Error(reason);
-  return { exit: null, text, buttons: titles, notes };
+  return { exit: null, texts, buttons: titles, notes };
 }

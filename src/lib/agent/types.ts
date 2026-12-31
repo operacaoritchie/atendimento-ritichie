@@ -31,9 +31,10 @@ export const AGENT_EXITS: { id: AgentExit; label: string }[] = [
 ];
 
 export interface AgentReply {
-  /** Null: continua a conversa com `text`. Preenchido: sai do bloco, e quem fala é o fluxo. */
+  /** Null: continua a conversa com `texts`. Preenchido: sai do bloco, e quem fala é o fluxo. */
   exit: AgentExit | null;
-  text: string;
+  /** Mensagens curtas, na ordem. */
+  texts: string[];
   buttons: string[];
   notes: AgentNotes;
 }

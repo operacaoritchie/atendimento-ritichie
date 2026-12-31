@@ -119,6 +119,7 @@ Quem só preencheu o formulário do anúncio, sem conversar, vira um card em "No
 - **Blocos:** Mensagem, Pergunta, Guardar resposta, Condição, Esperar, Etiqueta, Chamar atendente, Lead no Zerncrm, Responder comentário, Teste A/B, Ir para outro fluxo e Parar de receber.
 - **Agente de IA (em teste):** bloco que conduz a conversa no lugar de vários outros: tira dúvidas, explica valores, combina dia e horário e oferece a reserva. Só usa a **Base aprovada**, escrita no próprio bloco. Saídas: Quer reservar, Só na próxima edição, Urgência, Precisa da equipe e Não respondeu.
   - **Só responde no botão Testar.** O fluxo com esse bloco não publica, e no envio de verdade o bloco passa a conversa para a equipe.
+  - **Ritmo de conversa:** a resposta sai em até 4 mensagens curtas, com uma pausa do tamanho do texto entre elas. No Testar, elas aparecem uma a uma, com “digitando…”. As mensagens prontas do mesmo fluxo seguem o mesmo ritmo.
   - **Antes da IA:** urgência clara, pedido de pessoa e o máximo de respostas não chegam nela.
   - **Depois da IA:** resposta com valor, porcentagem, data ou link fora da base, ou que dê a reserva como confirmada, não sai; a conversa vai para a equipe. O mesmo quando a IA falha.
   - **Tela do agente** (`/flows/agente`): se a chave da IA está no servidor, gasto estimado dos testes no mês e o limite que para o agente. O gasto e o limite ficam só no navegador de quem testa.

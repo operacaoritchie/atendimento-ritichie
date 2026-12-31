@@ -6,7 +6,7 @@ vi.mock('@/lib/server/access', () => access);
 const usage = { input_tokens: 1000, output_tokens: 500, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
 const answer = (over: object = {}) => ({
   id: 'msg', type: 'message', role: 'assistant', model: 'm', stop_reason: 'end_turn', usage,
-  content: [{ type: 'text', text: JSON.stringify({ acao: 'responder', resposta: 'O preenchimento é R$ 500 por ml.', botoes: [], area: '', dia: '', horario: '' }) }], ...over,
+  content: [{ type: 'text', text: JSON.stringify({ acao: 'responder', mensagens: ['O preenchimento é R$ 500 por ml.'], botoes: [], area: '', dia: '', horario: '' }) }], ...over,
 });
 const body = { base: 'Preenchimento: R$ 500 por ml.', can: { answers: true }, known: { area: '', day: '', time: '' }, lines: [{ from: 'person', text: 'Quanto custa?' }] };
 let upstream: ReturnType<typeof vi.fn>;
@@ -43,13 +43,13 @@ describe('rota do agente', () => {
   });
   it('pede o modelo combinado, com o reserva e o formato, e calcula o custo', async () => {
     const r = await json(await post());
-    expect(r).toMatchObject({ reply: { exit: null, text: 'O preenchimento é R$ 500 por ml.' }, usd: 0.014 });
+    expect(r).toMatchObject({ reply: { exit: null, texts: ['O preenchimento é R$ 500 por ml.'] }, usd: 0.014 });
     const [, init] = upstream.mock.calls[0] as [string, { body: string; headers: Headers }];
     expect(JSON.parse(init.body)).toMatchObject({ model: 'claude-opus-5-6', fallbacks: 'default', output_config: { format: { type: 'json_schema' } } });
     expect(new Headers(init.headers).get('anthropic-beta')).toContain('server-side-fallback-2026-07-01');
   });
   it('valor fora da base não sai, mas o custo é contado', async () => {
-    upstream.mockResolvedValueOnce(Response.json(answer({ content: [{ type: 'text', text: JSON.stringify({ acao: 'responder', resposta: 'Faço por R$ 300.', botoes: [] }) }] })));
+    upstream.mockResolvedValueOnce(Response.json(answer({ content: [{ type: 'text', text: JSON.stringify({ acao: 'responder', mensagens: ['Faço por R$ 300.'], botoes: [] }) }] })));
     expect(await json(await post())).toMatchObject({ reply: null, usd: 0.014, error: expect.stringContaining('não está na base') });
   });
   it.each(['refusal', 'max_tokens', 'schema_enforcement_failed'])('parada %s vira falha', async (stop_reason) => {
