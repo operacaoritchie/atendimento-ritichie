@@ -16,6 +16,7 @@ const RULES = [
   'Não envia valor, porcentagem, data ou link que não esteja na base.',
   'Não confirma reserva nem pagamento. Isso é da equipe.',
   'Não diagnostica nem promete resultado. Se perguntarem, diz que é IA.',
+  'Lê foto e PDF no WhatsApp, só para entender o pedido. Exame, receita, documento e comprovante vão para a equipe. Áudio e vídeo ele não lê.',
   'Não apaga cards nem marca como ganho ou perdido.',
 ];
 

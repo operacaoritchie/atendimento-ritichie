@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { systemPrompt, turnPrompt } from '@/lib/agent/prompt';
 import { readReply, REPLY_SCHEMA } from '@/lib/agent/rules';
 import type { AgentCan, AgentLine, AgentNotes, AgentReply } from '@/lib/agent/types';
+import type { AgentFile } from '@/lib/server/agent-files';
 
 /** Conversa com a IA. A chave fica só aqui, no servidor. */
 
@@ -10,6 +11,10 @@ const MODEL = 'claude-opus-5-6';
 const TIMEOUT_MS = 35_000;
 /** US$ por milhão de tokens deste modelo. Se outro modelo responder no lugar, o custo é aproximado. */
 const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
+
+/** Um PDF comprido custaria várias respostas de uma vez. Contar antes é de graça. */
+const MAX_INPUT_TOKENS = 40_000;
+const COUNT_TIMEOUT_MS = 5_000;
 
 export const hasAgentKey = (): boolean => !!process.env.ANTHROPIC_API_KEY;
 
@@ -33,10 +38,21 @@ function why(err: unknown): string {
   return 'A IA não respondeu agora.';
 }
 
-export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[] }): Promise<AgentAnswer> {
+const blockOf = (f: AgentFile): Anthropic.Beta.Messages.BetaContentBlockParam =>
+  f.kind === 'pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
+    : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } };
+
+export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[] }): Promise<AgentAnswer> {
   let usd = 0;
   try {
     const client = new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 0 });
+    const files = q.files ?? [];
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: [...files.map(blockOf), { type: 'text', text: turnPrompt(q.lines, q.known, new Date(), files.length) }] }];
+    if (files.some((f) => f.kind === 'pdf')) {
+      const { input_tokens } = await client.beta.messages.countTokens({ model: MODEL, messages }, { timeout: COUNT_TIMEOUT_MS });
+      if (input_tokens > MAX_INPUT_TOKENS) return { reply: null, usd, error: 'O PDF é comprido demais para o agente ler.' };
+    }
     const res = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 4000,
@@ -44,7 +60,7 @@ export async function askAgent(q: { base: string; can: AgentCan; known: AgentNot
       fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
       system: [{ type: 'text', text: systemPrompt(q.base, q.can), cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: turnPrompt(q.lines, q.known, new Date()) }],
+      messages,
     });
     usd = costOf(res.usage);
     if (res.stop_reason !== 'end_turn') return { reply: null, usd, error: res.stop_reason === 'refusal' ? 'A IA preferiu não responder a esta mensagem.' : 'A resposta da IA veio incompleta.' };

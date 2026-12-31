@@ -87,3 +87,25 @@ describe('rota do agente', () => {
     expect(await (await GET()).json()).toEqual({ key: true });
   });
 });
+
+describe('arquivos na chamada da IA', () => {
+  const q = { base: body.base, can: body.can, known: body.known, lines: [{ from: 'person' as const, text: '[mandou uma foto]' }] };
+  const ask = async (files: object[]) => (await import('@/lib/server/agent')).askAgent({ ...q, files: files as never });
+  const sentTo = (i: number) => {
+    const [url, init] = upstream.mock.calls[i] as [string, { body: string }];
+    return { url: String(url), body: JSON.parse(init.body) as { messages: { content: { type: string }[] }[] } };
+  };
+  it('foto vai antes da conversa, em uma chamada só', async () => {
+    expect((await ask([{ kind: 'image', type: 'image/png', data: 'QQ==' }])).reply).toBeTruthy();
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(sentTo(0).body.messages[0].content).toMatchObject([{ type: 'image', source: { type: 'base64', media_type: 'image/png' } }, { type: 'text' }]);
+  });
+  it('PDF é medido antes: comprido não vai para a IA nem custa', async () => {
+    upstream.mockResolvedValueOnce(Response.json({ input_tokens: 90_000 }));
+    expect(await ask([{ kind: 'pdf', data: 'QQ==' }])).toMatchObject({ reply: null, usd: 0, error: expect.stringContaining('comprido') });
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(sentTo(0).url).toContain('count_tokens');
+    upstream.mockResolvedValueOnce(Response.json({ input_tokens: 5_000 }));
+    expect((await ask([{ kind: 'pdf', data: 'QQ==' }])).reply).toBeTruthy();
+  });
+});

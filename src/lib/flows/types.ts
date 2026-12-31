@@ -210,6 +210,11 @@ export interface FlowPerson {
 }
 
 /** Mensagem ou comentário que chegou. */
+export interface InboundFile {
+  type: string;
+  url: string;
+}
+
 export interface FlowInbound {
   eventId: string | null;
   kind: 'message' | 'comment';
@@ -228,6 +233,8 @@ export interface FlowInbound {
   shared?: true;
   /** Só áudio, foto, vídeo ou arquivo, sem texto. */
   media?: true;
+  /** Fotos e documentos desta mensagem, com ou sem texto junto. Quem lê é o Agente de IA. */
+  files?: InboundFile[];
   at: string;
   /** Comentário feito durante uma transmissão ao vivo: a resposta no privado só sai enquanto ela está no ar. */
   live?: true;

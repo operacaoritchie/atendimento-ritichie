@@ -9,6 +9,8 @@ export const STOP_REPLY = 'Pronto, você não vai mais receber mensagens automá
 
 /** A pessoa respondeu uma pergunta com áudio ou foto. */
 export const MEDIA_REPLY = 'Não consigo ouvir áudio nem ver foto por aqui. Pode escrever?';
+/** A mesma situação com o Agente de IA, que lê foto e PDF. */
+export const AGENT_MEDIA_REPLY = 'Não consigo ouvir áudio nem ver vídeo por aqui. Pode escrever?';
 /** Várias fotos mandadas juntas chegam como mensagens separadas: dentro deste tempo valem por uma. */
 export const MEDIA_BURST_MS = 20_000;
 

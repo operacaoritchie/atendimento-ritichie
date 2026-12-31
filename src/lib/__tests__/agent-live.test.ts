@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ zernioFetch: vi.fn(), pushToTeam: vi.fn(), askAgent: vi.fn(), hasAgentKey: vi.fn() }));
-vi.mock('@/lib/server/zernio', () => ({ zernioFetch: m.zernioFetch }));
+const m = vi.hoisted(() => ({ zernioFetch: vi.fn(), outside: vi.fn(), pushToTeam: vi.fn(), askAgent: vi.fn(), hasAgentKey: vi.fn() }));
+vi.mock('@/lib/server/zernio', () => ({ zernioFetch: m.zernioFetch, fetchWithTimeout: m.outside }));
 vi.mock('@/lib/server/push-team', () => ({ pushToTeam: m.pushToTeam }));
 vi.mock('@/lib/server/agent', () => ({ askAgent: m.askAgent, hasAgentKey: m.hasAgentKey }));
 
@@ -23,7 +23,7 @@ const agentFlow: FlowGraph = {
 };
 const liveFlow: FlowGraph = { id: VIVO, name: 'No ar', version: 1, nodes: [n('t', 'trigger', { trigger: 'any' }), n('oi', 'message', { messages: [{ text: 'Oi do fluxo de sempre' }] })], edges: [e('t', 'oi')] };
 
-const event = (text: string): FlowInbound => ({ kind: 'message', eventId: 'ev', accountId: 'WA', platform: 'whatsapp', conversationId: 'c', text, payload: null, username: null, name: 'Ana', phone: '+5531900000000', at: new Date().toISOString() }) as unknown as FlowInbound;
+const event = (text: string, over: Partial<FlowInbound> = {}): FlowInbound => ({ kind: 'message', eventId: 'ev', accountId: 'WA', platform: 'whatsapp', conversationId: 'c', text, payload: null, username: null, name: 'Ana', phone: '+5531900000000', at: new Date().toISOString(), ...over }) as unknown as FlowInbound;
 const person = (over = {}) => ({ id: 'P', accountId: 'WA', conversationId: 'c', platform: 'whatsapp', username: null, name: 'Ana', phone: '+5531900000000', fields: {}, tagIds: [], lastInboundAt: new Date().toISOString(), optedOut: false, paused: false, ...over });
 const session = (nodeId: string, vars: Record<string, string> = {}) => ({ id: 'S', nodeId, waiting: 'reply', vars, flow: agentFlow });
 
@@ -39,7 +39,7 @@ function db(o: { may?: string; flows?: FlowGraph[]; person?: object; session?: o
   const called = (name: string) => rpc.mock.calls.filter(([x]) => x === name).map(([, a]) => a as Record<string, never>);
   return { db: { rpc } as never, called, result: () => called('flow_commit')[0].p_result as unknown as { handoff?: boolean; events: { kind: string; detail?: string }[]; session: { status: string; nodeId?: string; vars: Record<string, string> } } };
 }
-const calls = () => m.zernioFetch.mock.calls.map(([path, init]) => ((path as string).endsWith('/typing') ? '…' : (JSON.parse((init as { body: string }).body) as { message: string }).message));
+const calls = () => m.zernioFetch.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === 'POST').map(([path, init]) => ((path as string).endsWith('/typing') ? '…' : (JSON.parse((init as { body: string }).body) as { message: string }).message));
 const sent = () => calls().filter((x) => x !== '…');
 const reply = (texts: string[], exit: string | null = null) => ({ reply: { exit, texts, buttons: [], notes: { area: '', day: '', time: '' } }, usd: 0.01 });
 
@@ -157,5 +157,85 @@ describe('lembrete do relógio', () => {
     expect(sent()).toEqual(['Ainda aí?']);
     for (const may of ['off', 'limit']) await runDue(db({ may, session: session('ia') }).db, 'tk');
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe('foto e PDF', () => {
+  const AT = '2026-12-31T12:00:10.000Z';
+  const JPG = Buffer.from('\xff\xd8\xff\xe0foto', 'latin1');
+  const PDF = Buffer.from('%PDF-1.7 laudo');
+  const path = (id: string) => `/api/v1/whatsapp/media/${id}`;
+  const photo = (id = 'a', over: Partial<FlowInbound> = {}) => event('', { media: true, at: AT, files: [{ type: 'image', url: path(id) }], ...over });
+  const listed = (at: string, id: string, message = '') => ({ direction: 'incoming', message, createdAt: at, attachments: [{ type: 'image', url: path(id) }] });
+  const serve = (files: Record<string, Buffer>, messages: object[] = []) =>
+    m.zernioFetch.mockImplementation(async (p: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return Response.json({});
+      if (p.includes('/messages?')) return Response.json({ messages });
+      const file = files[p.split('/').pop()!];
+      return file ? new Response(new Uint8Array(file)) : new Response('x', { status: 404 });
+    });
+  const asked = () => m.askAgent.mock.calls[0][0] as { files: { kind: string; data: string }[]; lines: { text: string }[] };
+
+  it('a foto vai para a IA, logo depois da abertura ou no meio, e não fica guardada', async () => {
+    for (const at of ['q', 'ia']) {
+      m.askAgent.mockClear();
+      serve({ a: JPG });
+      const x = db({ session: session(at) });
+      expect(await handleInbound(x.db, 'tk', photo('a', { files: [{ type: 'image', url: `https://zernio.com${path('a')}` }] }))).toBe('resumed');
+      expect(asked().files).toEqual([{ kind: 'image', type: 'image/jpeg', data: JPG.toString('base64') }]);
+      expect(asked().lines.at(-1)!.text).toBe('[mandou uma foto]');
+      const saved = JSON.stringify([x.result(), x.called('agent_log')]);
+      expect(saved).not.toContain(JPG.toString('base64'));
+      expect(saved).not.toContain('whatsapp/media');
+    }
+  });
+  it('fotos mandadas juntas valem por uma resposta só', async () => {
+    const other = Buffer.concat([JPG, Buffer.from('2')]);
+    serve({ a: JPG, b: other, velha: JPG }, [listed('2026-12-31T12:00:12.000Z', 'b'), listed('2026-12-31T12:00:10.400Z', 'a'), listed('2026-12-31T11:00:00.000Z', 'velha')]);
+    const x = db({ session: session('ia') });
+    await handleInbound(x.db, 'tk', photo('a'));
+    expect(asked().files).toHaveLength(2);
+    const vars = x.result().session.vars;
+    expect(await handleInbound(db({ session: session('ia', vars) }).db, 'tk', photo('b', { at: '2026-12-31T12:00:12.000Z' }))).toBe('still_waiting');
+    expect(await handleInbound(db({ session: session('ia', vars) }).db, 'tk', photo('b', { at: '2026-12-31T12:01:00.000Z' }))).toBe('resumed');
+    expect(m.askAgent).toHaveBeenCalledTimes(2);
+  });
+  it('foto com legenda: vai com o texto, e urgência na legenda não passa pela IA', async () => {
+    serve({ a: PDF });
+    await handleInbound(db({ session: session('ia') }).db, 'tk', photo('a', { media: undefined, text: 'olha isso', files: [{ type: 'document', url: path('a') }] }));
+    expect(asked()).toMatchObject({ files: [{ kind: 'pdf' }] });
+    expect(asked().lines.at(-1)!.text).toBe('[mandou um documento] olha isso');
+    m.askAgent.mockClear();
+    await handleInbound(db({ session: session('ia') }).db, 'tk', photo('a', { media: undefined, text: 'estou com falta de ar' }));
+    expect(m.askAgent).not.toHaveBeenCalled();
+    expect(sent().at(-1)).toBe('Ligue 192.');
+  });
+  it.each([
+    ['outro tipo de arquivo', { a: Buffer.from('PK word') }, 'só lê foto e PDF'],
+    ['arquivo grande demais', { a: Buffer.concat([JPG, Buffer.alloc(7 * 1024 * 1024)]) }, 'grande demais'],
+    ['arquivo que não abre', {}, 'abrir o arquivo'],
+  ])('%s: a equipe assume, e o motivo fica no registro', async (_name, files, why) => {
+    serve(files as Record<string, Buffer>);
+    const x = db({ session: session('ia') });
+    await handleInbound(x.db, 'tk', photo());
+    expect(m.askAgent).not.toHaveBeenCalled();
+    expect(sent()).toEqual(['Chamei a equipe.']);
+    expect(x.called('agent_log')[0]).toMatchObject({ p_data: { action: 'falha', usd: 0, error: expect.stringContaining(why) } });
+  });
+  it('a chave da Zernio não vai para outro endereço, e endereço estranho não é aberto', async () => {
+    serve({});
+    m.outside.mockResolvedValue(new Response(new Uint8Array(JPG)));
+    for (const url of ['https://zernio.com.golpe.com/api/v1/whatsapp/media/a', 'http://10.0.0.1/a', 'https://127.0.0.1/a', 'https://zernio.com/api/v1/whatsapp/media/../../accounts']) {
+      await handleInbound(db({ session: session('ia') }).db, 'tk', photo('a', { files: [{ type: 'image', url }] }));
+    }
+    expect(m.zernioFetch.mock.calls.filter(([p, init]) => !(init as { method?: string })?.method && !(p as string).includes('/messages?'))).toEqual([]);
+    expect(m.outside.mock.calls.map(([url]) => url)).toEqual(['https://zernio.com.golpe.com/api/v1/whatsapp/media/a', 'https://zernio.com/api/v1/accounts']);
+  });
+  it('áudio: pede para escrever sem dizer que não vê foto; na segunda vez, a equipe', async () => {
+    const audio = () => event('', { media: true });
+    const x = db({ session: session('q') });
+    expect(await handleInbound(x.db, 'tk', audio())).toBe('asked_text');
+    expect(sent()).toEqual(['Não consigo ouvir áudio nem ver vídeo por aqui. Pode escrever?']);
+    expect(await handleInbound(db({ session: session('q', { pediu_texto_em: '2026-12-31T10:00:00.000Z' }) }).db, 'tk', audio())).toBe('handoff');
   });
 });

@@ -3,6 +3,7 @@ import type { AgentLine, AgentReply, AgentTurn } from '@/lib/agent/types';
 import type { FlowGraph, FlowPerson } from '@/lib/flows/types';
 import type { PushPayload } from '@/lib/push';
 import { askAgent, hasAgentKey } from '@/lib/server/agent';
+import type { AgentFile } from '@/lib/server/agent-files';
 import { pushToTeam } from '@/lib/server/push-team';
 
 /**
@@ -59,12 +60,14 @@ export const LIMIT_PUSH: PushPayload = {
 };
 
 /** Uma resposta do agente, com registro e custo. Lança com o motivo quando não há resposta: o fluxo passa para a equipe. */
-export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[]): Promise<AgentReply> {
+export async function liveAgent(db: SupabaseClient, token: string, person: FlowPerson, flowId: string, turn: AgentTurn, lines: AgentLine[], files?: () => Promise<AgentFile[]>): Promise<AgentReply> {
   const may = await mayReply(db, token, person);
   if (may !== 'ok') throw new Error(CLOSED[may] ?? CLOSED.off);
   if (!hasAgentKey()) throw new Error('Falta cadastrar a chave da IA no servidor.');
   if (!turn.base.trim()) throw new Error('A base aprovada do agente está vazia.');
-  const { reply, error, usd } = await askAgent({ ...turn, lines: lines.slice(-TALK_MAX) });
+  // Arquivo que não abre também entra no registro, sem custo: é por lá que se vê o motivo.
+  const ask = async () => askAgent({ ...turn, lines: lines.slice(-TALK_MAX), files: await files?.() });
+  const { reply, error, usd } = await ask().catch((err: Error) => ({ reply: null, error: err.message, usd: 0 }));
   const { data: stopped, error: lost } = await db.rpc('agent_log', { p_token: token, p_person: person.id, p_flow: flowId, p_data: logRow(reply, error, usd) });
   // Sem registro o gasto não seria contado: a resposta não sai.
   if (lost) throw new Error('Não foi possível registrar a resposta do agente.');

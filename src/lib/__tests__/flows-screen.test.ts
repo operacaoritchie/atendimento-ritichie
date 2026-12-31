@@ -249,6 +249,8 @@ describe('aviso da Zernio no formato do motor', () => {
     expect(from({ attachments: [{ type: 'audio' }] })).toMatchObject({ media: true });
     expect(from({ attachments: [{ type: 'audio' }] })?.shared).toBeUndefined();
     expect(from({ text: 'meu rosto', attachments: [{ type: 'image' }] })?.media).toBeUndefined();
+    expect(from({ text: 'meu rosto', attachments: [{ type: 'image', url: '/x' }] })?.files).toEqual([{ type: 'image', url: '/x' }]);
+    expect(from({ attachments: [{ type: 'audio', url: '/x' }] })?.files).toBeUndefined();
     expect(from({ text: 'olha esse', attachments: [{ type: 'share', originalType: 'ig_post' }] })?.shared).toBeUndefined();
     expect(from({ attachments: [] }, { noRenderableContent: true, postbackPayload: 'zf' })).toMatchObject({ payload: 'zf' });
   });

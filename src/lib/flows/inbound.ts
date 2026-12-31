@@ -1,8 +1,13 @@
-import type { FlowInbound, FlowPlatform } from './types';
+import type { FlowInbound, FlowPlatform, InboundFile } from './types';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const now = () => new Date().toISOString();
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+const FILES = new Set(['image', 'sticker', 'document', 'file']);
+/** Foto, figurinha e documento de uma mensagem. Áudio, vídeo e publicação compartilhada ficam de fora. */
+export const filesOf = (attachments: unknown): InboundFile[] =>
+  (Array.isArray(attachments) ? attachments.map(obj) : []).filter((f) => FILES.has(str(f.type))).map((f) => ({ type: str(f.type), url: str(f.url) }));
 
 const SHARES = new Set(['share', 'story_mention', 'ig_post', 'ig_reel', 'ig_story', 'reel']);
 
@@ -92,6 +97,7 @@ export function inboundFromWebhook(event: unknown): FlowInbound | null {
   if (silent && meta.noRenderableContent === true) return null;
   const ad = clickedAd(meta);
   const files = Array.isArray(m.attachments) ? m.attachments.map(obj) : [];
+  const readable = filesOf(m.attachments);
   const shared = silent && files.length > 0 && files.every((f) => SHARES.has(str(f.type)) || SHARES.has(str(f.originalType)));
   return {
     eventId: eventId ?? (str(m.id) ? `message:${str(m.id)}` : null),
@@ -106,6 +112,7 @@ export function inboundFromWebhook(event: unknown): FlowInbound | null {
     payload,
     ...(ad ? { ad } : {}),
     ...(shared ? { shared } : silent && files.length > 0 ? { media: true } : {}),
+    ...(readable.length > 0 && !shared ? { files: readable } : {}),
     at: str(m.sentAt) || str(root.timestamp) || now(),
   };
 }
