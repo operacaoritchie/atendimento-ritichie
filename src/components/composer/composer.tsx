@@ -263,8 +263,9 @@ export function Composer({
       body: JSON.stringify(body),
     });
 
+  // A conta vai no endereço também: o servidor não precisa abrir o arquivo para saber de quem é a conversa.
   const postFormData = (form: FormData) =>
-    apiFetch(`/api/conversations/${encodeURIComponent(conversation.id)}/messages`, {
+    apiFetch(`/api/conversations/${encodeURIComponent(conversation.id)}/messages?${new URLSearchParams({ accountId: conversation.accountId })}`, {
       method: 'POST',
       body: form,
     });

@@ -1,6 +1,7 @@
 import { CRM_PLATFORMS, isCrmPlatform } from '@/lib/capabilities';
 import { canSeeChannel, seesAllChannels } from '@/lib/crm-access';
-import { getAccess, guardSend, visibleConversationIds } from '@/lib/server/access';
+import { accountIdOf, getAccess, guardSend, visibleConversationIds } from '@/lib/server/access';
+import { humanReplied } from '@/lib/server/flows';
 import { readBlocklist } from '@/lib/server/form-leads';
 import { isBlocked } from '@/lib/blocklist';
 import { createClient } from '@/lib/supabase/server';
@@ -87,5 +88,13 @@ export async function POST(req: Request) {
   if (!hasApiKey()) return missingKeyResponse();
   const denied = await guardSend(req);
   if (denied) return denied;
-  return proxy({ req, path: '/v1/inbox/conversations', method: 'POST', jsonBody: true });
+  const accountId = await accountIdOf(req);
+  const res = await proxy({ req, path: '/v1/inbox/conversations', method: 'POST', jsonBody: true });
+  if (res.ok) {
+    // A pessoa já pode estar em um fluxo: quem escreve pela "Nova mensagem" também assume a conversa.
+    const sent = (await res.clone().json().catch(() => null)) as { data?: { conversationId?: unknown } } | null;
+    const id = sent?.data?.conversationId;
+    if (typeof id === 'string' && id) await humanReplied(await createClient(), accountId, id);
+  }
+  return res;
 }

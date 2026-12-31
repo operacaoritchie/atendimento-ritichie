@@ -1,4 +1,4 @@
-import { guardConversation } from '@/lib/server/access';
+import { accountIdOf, guardConversation } from '@/lib/server/access';
 import { humanReplied } from '@/lib/server/flows';
 import { recordSent } from '@/lib/server/ledger';
 import {
@@ -48,6 +48,8 @@ export async function POST(req: Request, ctx: Ctx) {
 
   const contentType = req.headers.get('content-type') ?? '';
   if (contentType.includes('multipart/form-data')) {
+    // Foto, arquivo e áudio também param o robô. A conta é lida antes: o corpo vai direto para a Zernio.
+    accountId = await accountIdOf(req);
     upstream = await forwardMultipart({ req, path });
     kind = 'media';
   } else {
