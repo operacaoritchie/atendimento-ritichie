@@ -39,7 +39,7 @@ const lineOf = (m: Message, byTeam: boolean): AgentLine => {
 };
 
 /** O que o agente precisa saber para continuar, e o que a pessoa escreveu e ninguém respondeu. */
-export function pickUp(messages: Message[], last: LastSession): { talk: AgentLine[]; left: AgentLine[]; pending: Pick<FlowInbound, 'text' | 'files' | 'media' | 'at'> | null } {
+export function pickUp(messages: Message[], last: LastSession): { talk: AgentLine[]; left: AgentLine[]; teamLast: boolean; pending: Pick<FlowInbound, 'text' | 'files' | 'media' | 'at'> | null } {
   const at = (m: Message) => Date.parse(m.createdAt);
   const started = Date.parse(last.startedAt);
   // Daqui em diante o robô estava quieto: o que saiu foi a equipe que escreveu.
@@ -50,8 +50,11 @@ export function pickUp(messages: Message[], last: LastSession): { talk: AgentLin
   const open = since.filter((m, i) => i > answered && at(m) > quiet && Date.now() - at(m) < DAY_MS);
   const talk = [...readTalk(last.vars[TALK]), ...since.filter((m) => !open.includes(m)).map((m) => lineOf(m, m.direction === 'outgoing' && at(m) > quiet)), BACK];
   const left = open.map((m) => lineOf(m, false));
-  if (!open.length) return { talk, left, pending: null };
+  const newest = since.at(-1);
+  /** A equipe falou por último: a vez é da pessoa. */
+  const teamLast = newest?.direction === 'outgoing' && at(newest) > quiet;
+  if (!open.length) return { talk, left, teamLast, pending: null };
   const text = open.map((m) => m.message?.trim()).filter(Boolean).join('\n');
   const files = open.flatMap((m) => filesOf(m.attachments));
-  return { talk, left, pending: { text, at: open.at(-1)!.createdAt, ...(files.length ? { files } : {}), ...(text ? {} : { media: true as const }) } };
+  return { talk, left, teamLast, pending: { text, at: open.at(-1)!.createdAt, ...(files.length ? { files } : {}), ...(text ? {} : { media: true as const }) } };
 }

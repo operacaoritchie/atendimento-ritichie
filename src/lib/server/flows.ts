@@ -7,7 +7,7 @@ import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { AGENT_MEDIA_REPLY, AUDIO_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
 import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, renewAgent, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
-import { type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
+import { durationMs, TIMEOUT, type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import { supportsTyping } from '@/lib/capabilities';
 import { teamCallPayload } from '@/lib/push';
@@ -580,6 +580,8 @@ export interface RobotReturn {
   agent: 'busy' | 'none' | 'closed' | 'waiting' | 'answering';
   /** Ficou uma mensagem da pessoa sem resposta. */
   pending?: boolean;
+  /** A equipe falou por último: sem resposta da pessoa, o follow-up do fluxo sai no prazo dele. */
+  followUp?: boolean;
   answer?: () => Promise<unknown>;
 }
 
@@ -625,13 +627,21 @@ export async function returnToRobot(user: SupabaseClient, db: SupabaseClient | n
     await unpause();
     if (person.optedOut || begin.session || !begin.flows.some((f) => f.id === last.flow.id)) return { agent: 'none' };
     if ((await mayReply(db, token, person)) !== 'ok') return { agent: 'closed' };
-    const { talk, left, pending } = pickUp(messages, last);
+    const { talk, left, teamLast, pending } = pickUp(messages, last);
     const now = !!pending && mayAnswer;
     const vars: Record<string, string> = { ...renewAgent(last.vars, node.id), [TALK]: writeTalk(now ? talk : [...talk, ...left]) };
     delete vars[MEDIA_AT];
-    // Sem prazo: o agente espera a pessoa escrever, sem mandar lembrete.
-    result = { session: { flowId: last.flow.id, version: last.flow.version, status: 'waiting', nodeId: node.id, waiting: 'reply', wakeAt: null, vars } };
-    if (!now) return { agent: 'waiting', pending: !!pending };
+    // O follow-up já tinha saído, e ela não respondeu: segue dali, sem mandar o mesmo texto de novo.
+    const sentNode = nextNode(last.flow, node.id, TIMEOUT);
+    const resend = !(last.status === 'cancelled' && sentNode?.type === 'question' && sentNode.id === last.nodeId && nextNode(last.flow, sentNode.id)?.id === node.id);
+    const waitAt = pending || resend || !sentNode ? node : sentNode;
+    // Quem espera uma resposta nossa não recebe "ainda tem interesse?": o prazo só corre se a equipe falou por último.
+    const ms = teamLast && nextNode(last.flow, waitAt.id, TIMEOUT) ? durationMs(waitAt.data.amount, waitAt.data.unit) : 0;
+    const dueAt = ms ? afterNight(Date.now() + ms, Date.now(), person.lastInboundAt) : 0;
+    // Só com a conversa ativa: se as 24 horas da pessoa fecham antes, o follow-up não é marcado.
+    const wakeAt = dueAt && dueAt < Date.parse(person.lastInboundAt ?? '') + DAY_MS ? new Date(dueAt).toISOString() : null;
+    result = { session: { flowId: last.flow.id, version: last.flow.version, status: 'waiting', nodeId: waitAt.id, waiting: 'reply', wakeAt, vars } };
+    if (!now) return { agent: 'waiting', pending: !!pending, followUp: !!wakeAt };
     answering = true;
     const held = { ...begin, person, first: false, session: { id: last.id, nodeId: node.id, waiting: 'reply' as const, vars, flow: last.flow } };
     return { agent: 'answering', pending: true, answer: () => respond(db, token, { ...event, ...pending }, held, result) };
