@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BASE_MAX } from '@/lib/agent/types';
 import { getAccess, type Access } from '@/lib/server/access';
 import { usd } from '@/lib/agent/settings';
+import { GUIDE_MAX } from '@/lib/flows/types';
 import { askAgent, hasAgentKey } from '@/lib/server/agent';
 import { logRow } from '@/lib/server/agent-live';
 
@@ -13,6 +14,7 @@ const input = z.object({
   can: z.object({ answers: z.boolean().optional(), buttons: z.boolean().optional(), notes: z.boolean().optional() }),
   known: z.object({ area: short, day: short, time: short }),
   flowId: z.string().uuid().optional(),
+  followUp: z.object({ guide: z.string().max(GUIDE_MAX) }).optional(),
   lines: z.array(z.object({ from: z.enum(['person', 'robot']), text: z.string().max(4000), buttons: z.array(short).max(13).optional() })).min(1).max(80),
 });
 

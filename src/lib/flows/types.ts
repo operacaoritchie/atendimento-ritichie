@@ -123,6 +123,13 @@ export interface FlowNodeData {
   text?: string;
   /** Outras formas de dizer o mesmo: uma é sorteada para cada pessoa. */
   moreTexts?: string[];
+  // question usada como retomada (follow-up)
+  /** Outras formas de dizer a pergunta: o texto do bloco ou uma destas é sorteado para cada pessoa. */
+  variants?: string[];
+  /** `ai`: a IA escreve a retomada a partir da conversa. Os textos do bloco ficam de reserva. */
+  followMode?: 'ai';
+  /** O que a clínica quer que a IA leve em conta ao retomar. */
+  followGuide?: string;
   // whatsapp (o texto da mensagem no Instagram fica em text)
   buttonText?: string;
   /** Número que recebe a pessoa. Precisa ser o que está conectado ao CRM. */
@@ -275,6 +282,11 @@ export interface FlowEvent {
 }
 
 /** As respostas públicas preenchidas, na ordem. */
+/** Quantas variações a pergunta aceita, além do texto dela. */
+export const MAX_VARIANTS = 4;
+export const GUIDE_MAX = 1000;
+export const variantTexts = (d: Pick<FlowNodeData, 'variants'>): string[] => (d.variants ?? []).map((t) => t.trim()).filter(Boolean);
+
 export const replyTexts = (d: Pick<FlowNodeData, 'text' | 'moreTexts'>): string[] => [d.text ?? '', ...(d.moreTexts ?? [])].map((t) => t.trim()).filter(Boolean);
 
 /** Saídas que só valem em um resultado específico. */

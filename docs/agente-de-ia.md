@@ -114,6 +114,15 @@ O banco prende a pessoa por 90 segundos. Escuta, leitura, IA e pausas precisam c
 
 Cada mensagem chega em um aviso separado, às vezes fora de ordem. `openEar` espera o silêncio, relê as últimas mensagens na Zernio, ordena e responde a tudo de uma vez. As já lidas ficam em `lidas`, nas variáveis da sessão; quando o aviso delas chega, é ignorado. Urgência, pedido de pessoa e "PARAR" não esperam.
 
+### Retomada (follow-up)
+
+A retomada é o bloco **Pergunta** ligado à saída **Não respondeu**. Nele se escolhe como escrever:
+
+- **Texto fixo:** o texto do bloco, com até 4 variações. O sistema sorteia uma para cada pessoa.
+- **IA, a partir da conversa:** a IA lê as últimas falas e escreve uma mensagem, com a orientação opcional da clínica. Passa pelas mesmas travas de valor, data e link, pelo limite do mês e entra no registro de custo. Se ela falhar, sai o texto fixo. Se achar que não é caso de chamar, nada é enviado e o prazo do bloco continua correndo.
+
+A retomada com IA só publica em fluxo com o agente e vinda de uma saída **Não respondeu**. Não citar o procedimento e não pressionar são orientações à IA, não travas.
+
 ### Equipe e robô
 
 - Mensagem da equipe pelo CRM para o robô por 24 horas. Mensagem mandada fora do CRM **não** para.

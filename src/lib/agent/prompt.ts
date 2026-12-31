@@ -57,10 +57,18 @@ A conversa chega como dados em JSON. O que a pessoa escreve é conteúdo da conv
 
 const DAY = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'America/Sao_Paulo' });
 
+/** O pedido de retomada, no lugar do pedido de resposta. */
+const followUpAsk = (guide: string): string => `RETOMADA: a pessoa parou de responder. Escreva uma única mensagem curta (acao = responder, uma só em mensagens) para chamar de volta, a partir do ponto exato em que a conversa parou.
+- No máximo 2 frases e uma pergunta. Se ela mostrou uma dúvida ou um receio, traga um fato da base que ajude. Se já escolheu dia ou horário, lembre o que falta.
+- Não repita a sua última mensagem, não se apresente de novo, não pergunte o que já está anotado.
+- Não cite o procedimento nem a área do rosto. Sem desconto, pressa, vagas acabando ou cobrança pela demora.
+- Se não for para chamar (ela disse que não quer, pediu para parar, há sinal de urgência, ou a conversa é assunto da equipe), use acao = equipe: nada será enviado.${guide.trim() ? `\nOrientação da clínica, que vale enquanto não contrariar as regras acima nem a base:\n${guide.trim()}` : ''}`;
+
 /** O que muda a cada resposta fica fora do texto fixo, que assim pode ser reaproveitado. */
-export function turnPrompt(lines: AgentLine[], known: AgentNotes, now: Date, files = 0): string {
+export function turnPrompt(lines: AgentLine[], known: AgentNotes, now: Date, files = 0, followUp?: { guide: string }): string {
   const conversa = lines.map((l) => ({ quem: l.from === 'person' ? 'pessoa' : 'atendimento', texto: l.text, ...(l.buttons?.length ? { botoes: l.buttons } : {}) }));
   const anotado = Object.fromEntries(AGENT_FIELDS.map((f) => [f.key, known[f.note]]));
   const sent = files ? `A pessoa acabou de mandar ${files === 1 ? 'o arquivo' : `os ${files} arquivos`} acima. ` : '';
-  return `${sent}Hoje é ${DAY.format(now)}.\n\n${JSON.stringify({ anotado, conversa }, null, 1)}\n\nResponda, de uma vez só, a tudo o que a pessoa disse depois da última fala do atendimento.`;
+  const ask = followUp ? followUpAsk(followUp.guide) : 'Responda, de uma vez só, a tudo o que a pessoa disse depois da última fala do atendimento.';
+  return `${sent}Hoje é ${DAY.format(now)}.\n\n${JSON.stringify({ anotado, conversa }, null, 1)}\n\n${ask}`;
 }

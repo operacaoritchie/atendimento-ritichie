@@ -7,7 +7,7 @@ export async function askInTest(turn: AgentTurn, lines: AgentLine[], flowId?: st
   if (!turn.base.trim()) throw new Error('A base aprovada do agente está vazia.');
   let res: Response;
   try {
-    res = await fetch('/api/flows/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base: turn.base, can: turn.can, known: turn.known, flowId, lines: lines.slice(-80) }) });
+    res = await fetch('/api/flows/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base: turn.base, can: turn.can, known: turn.known, followUp: turn.followUp, flowId, lines: lines.slice(-80) }) });
   } catch {
     throw new Error('Sem conexão com o servidor.');
   }

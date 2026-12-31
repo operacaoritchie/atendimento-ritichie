@@ -5,7 +5,7 @@ import { keywordHit, nextNode } from './match';
 import { WA_BUTTONS, WA_LIST } from './message';
 import { before, channelsAt, momentsOf, onlyOnWhatsapp } from './moment';
 import { waitsForOption } from './run';
-import { durationMs, INVALID, MAX_REPLIES, optionHandle, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
+import { durationMs, INVALID, MAX_REPLIES, optionHandle, replyTexts, startsByComment, TIMEOUT, TYPE_LABEL, GUIDE_MAX, MAX_VARIANTS, variantTexts, type FlowEdge, type FlowNode, type FlowPlatform } from './types';
 
 /** Confere o fluxo antes de publicar. Erro impede; aviso só alerta. */
 export interface FlowIssue {
@@ -95,7 +95,7 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
       continue;
     }
     if (n.type === 'message' || n.type === 'question' || n.type === 'whatsapp' || n.type === 'setField') {
-      const slots = new Set([d.text, d.retryText, ...(d.messages ?? []).map((m) => m.text)].flatMap(slotsOf));
+      const slots = new Set([d.text, d.retryText, ...(d.messages ?? []).map((m) => m.text), ...variantTexts(d)].flatMap(slotsOf));
       const past = slots.size ? before(edges, n.id) : new Set<string>();
       for (const key of slots)
         if (key !== 'nome' && !(AGENT_FIELDS.some((f) => f.key === key) && agents.some((a) => past.has(a.id))) && !nodes.some((x) => x.type === 'setField' && x.data.field === key && past.has(x.id))) add('error', `“${nodeName(n)}” repete {{${key}}}, que o fluxo ainda não guardou.`, n);
@@ -157,6 +157,15 @@ export function validateFlow(nodes: FlowNode[], edges: FlowEdge[], known: FlowKn
         if (at?.has('closed')) {
           if (at.size === 1) add('error', `“${nodeName(n)}” não vai sair: já passaram 24 horas da última resposta. Troque para Modelo do WhatsApp.`, n);
           else add('warning', `“${nodeName(n)}” não sai para quem chega depois de 24 horas sem responder.`, n);
+        }
+        if (n.type === 'question') {
+          if (variantTexts(d).length > MAX_VARIANTS) add('error', `“${nodeName(n)}”: são até ${MAX_VARIANTS} variações.`, n);
+          if (variantTexts(d).some((t) => t.length > 1000)) add('error', `“${nodeName(n)}”: a variação passa de 1.000 letras.`, n);
+          if (d.followMode === 'ai') {
+            if (!agents.length) add('error', `“${nodeName(n)}”: só dá para escrever com IA em um fluxo com o Agente de IA.`, n);
+            if (edges.some((e) => e.target === n.id && e.sourceHandle !== TIMEOUT)) add('error', `“${nodeName(n)}”: a retomada com IA só pode vir de uma saída “Não respondeu”.`, n);
+            if ((d.followGuide ?? '').length > GUIDE_MAX) add('error', `“${nodeName(n)}”: a orientação passa de ${GUIDE_MAX} letras.`, n);
+          }
         }
         const filled = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl?.trim());
         if (!filled.length) add('error', `“${nodeName(n)}” está sem texto.`, n);

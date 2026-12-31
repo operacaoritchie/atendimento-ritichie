@@ -45,12 +45,12 @@ const blockOf = (f: AgentFile): Anthropic.Beta.Messages.BetaContentBlockParam =>
     : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } };
 
 /** `ms`: quanto tempo resta para ela pensar. */
-export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[]; ms?: number }): Promise<AgentAnswer> {
+export async function askAgent(q: { base: string; can: AgentCan; known: AgentNotes; lines: AgentLine[]; files?: AgentFile[]; ms?: number; followUp?: { guide: string } }): Promise<AgentAnswer> {
   let usd = 0;
   try {
     const client = new Anthropic({ timeout: Math.max(TIMEOUT_MIN_MS, Math.min(TIMEOUT_MS, q.ms ?? TIMEOUT_MS)), maxRetries: 0 });
     const files = q.files ?? [];
-    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: [...files.map(blockOf), { type: 'text', text: turnPrompt(q.lines, q.known, new Date(), files.length) }] }];
+    const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: [...files.map(blockOf), { type: 'text', text: turnPrompt(q.lines, q.known, new Date(), files.length, q.followUp) }] }];
     if (files.some((f) => f.kind === 'pdf')) {
       const { input_tokens } = await client.beta.messages.countTokens({ model: MODEL, messages }, { timeout: COUNT_TIMEOUT_MS });
       if (input_tokens > MAX_INPUT_TOKENS) return { reply: null, usd, error: 'O PDF é comprido demais para o agente ler.' };

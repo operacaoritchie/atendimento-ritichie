@@ -21,7 +21,7 @@ import { channelsAt, momentsOf, onlyOnWhatsapp } from '@/lib/flows/moment';
 import { BASE_MAX, MAX_REPLIES_DEFAULT, MAX_REPLIES_LIMIT, type AgentCan } from '@/lib/agent/types';
 import { flowFields } from '@/lib/flows/simulate';
 import { parseWords } from '@/lib/flows/templates';
-import { MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, startsByComment, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
+import { GUIDE_MAX, MAX_VARIANTS, MAX_PAUSE, MAX_REPLIES, MAX_RETRIES, RETRIES, startsByComment, TYPE_LABEL, usesWords, type ConditionOp, type FieldType, type FlowEdge, type FlowNode, type FlowNodeData, type FlowOption, type TimeUnit, type TriggerKind } from '@/lib/flows/types';
 import { outputsOf, type FlowIssue } from '@/lib/flows/validate';
 import { cn } from '@/lib/utils';
 
@@ -92,6 +92,40 @@ const Add = ({ onClick, children }: { onClick: () => void; children: React.React
 );
 const put = <T,>(list: T[], i: number, patch: Partial<T>) => list.map((x, j) => (j === i ? { ...x, ...patch } : x));
 const drop = <T,>(list: T[], i: number) => list.filter((_x, j) => j !== i);
+
+/** Quando a pergunta é uma retomada: texto fixo com variações, ou a IA escrevendo a partir da conversa. */
+function FollowUpForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void }) {
+  const variants = d.variants ?? [];
+  const save = (next: string[]) => set({ variants: next.length ? next : undefined });
+  const ai = d.followMode === 'ai';
+  return (
+    <fieldset className="space-y-2 border-t border-[var(--chat-border)] pt-3">
+      <legend className="float-left mb-2 text-sm font-medium">Retomada (follow-up)</legend>
+      <div className="clear-both" />
+      <Field label="Como escrever">
+        <select className={fieldClass} value={ai ? 'ai' : 'fixed'} onChange={(e) => set({ followMode: e.target.value === 'ai' ? 'ai' : undefined })}>
+          <option value="fixed">Texto fixo</option>
+          <option value="ai">IA, a partir da conversa</option>
+        </select>
+      </Field>
+      {ai && (
+        <>
+          <Field label="Orientação para a IA (opcional)">
+            <textarea className={areaClass} rows={3} maxLength={GUIDE_MAX} value={d.followGuide ?? ''} onChange={(e) => set({ followGuide: e.target.value || undefined })} />
+          </Field>
+          <Note>Use na saída “Não respondeu” de um fluxo com o Agente de IA. Cada retomada usa créditos da IA. Se a IA falhar, sai o texto acima.</Note>
+        </>
+      )}
+      {variants.map((t, i) => (
+        <Row key={i} label={`Tirar a variação ${i + 1}`} onRemove={() => save(drop(variants, i))}>
+          <TextField label={`Variação ${i + 1}`} value={t} onChange={(v) => save(variants.map((x, j) => (j === i ? v : x)))} />
+        </Row>
+      ))}
+      {variants.length < MAX_VARIANTS && <Add onClick={() => save([...variants, ''])}>Variação de texto</Add>}
+      {variants.length > 0 && <Note>O robô sorteia entre o texto acima e as variações. A variação substitui todas as mensagens do bloco.</Note>}
+    </fieldset>
+  );
+}
 
 /** Até três respostas públicas. O robô sorteia uma para cada pessoa. */
 function ReplyForm({ d, set }: { d: FlowNodeData; set: (p: FlowNodeData) => void }) {
@@ -436,6 +470,7 @@ function MessageForm({ n, set, noMedia, whatsapp }: { n: FlowNode; set: (p: Flow
         )}
         <OptionsPreview d={d} platform={whatsapp ? 'whatsapp' : 'instagram'} />
       </fieldset>
+      {n.type === 'question' && <FollowUpForm d={d} set={set} />}
       {n.type === 'question' && <Duration label="Quanto tempo esperar a resposta" optional data={d} onChange={set} />}
       {n.type === 'question' && !!d.amount && <Note>Prazo que vence entre 21h e 8h espera até as 8h, para ninguém receber mensagem de madrugada.</Note>}
     </>

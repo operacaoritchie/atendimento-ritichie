@@ -278,3 +278,68 @@ describe('emoji', () => {
     expect(systemPrompt(BASE, ALL)).toContain('sempre a águia 🦅: nenhum outro');
   });
 });
+
+describe('retomada', () => {
+  const withBack = (extra: FlowNodeData): FlowGraph => {
+    const f = flow();
+    return { ...f, nodes: f.nodes.map((x) => (x.id === 'volta' ? { ...x, data: { ...x.data, ...extra } } : x)) };
+  };
+  const AI: FlowNodeData = { followMode: 'ai', followGuide: 'Lembre do domingo.' };
+
+  it('com IA, ela escreve a partir da conversa, e a resposta da pessoa volta para o agente', async () => {
+    const c = chat([say('Sábado ou domingo?'), say('Ficou alguma dúvida sobre o valor?'), say('Claro!')], withBack(AI));
+    let s = await c.wait(await toAgent(c));
+    expect(texts(s).at(-1)).toBe('Ficou alguma dúvida sobre o valor?');
+    expect(texts(s)).not.toContain('Ainda tem interesse?');
+    expect(c.ai.mock.calls[1][0].followUp).toEqual({ guide: 'Lembre do domingo.' });
+    expect(c.ai.mock.calls[1][1].at(-1)).toMatchObject({ from: 'robot', text: 'Sábado ou domingo?' });
+    s = await c.say(s, 'sim, achei caro');
+    expect(texts(s).at(-1)).toBe('Claro!');
+  });
+
+  it('quando a IA acha melhor não chamar, nada é enviado', async () => {
+    const c = chat([say('Sábado ou domingo?'), leave('equipe')], withBack(AI));
+    const before = await toAgent(c);
+    const s = await c.wait(before);
+    expect(s.lines.filter((l) => l.from === 'robot')).toHaveLength(before.lines.filter((l) => l.from === 'robot').length);
+    expect(s.person.paused).toBeFalsy();
+  });
+
+  it('se a IA falha, sai o texto do bloco', async () => {
+    const c = chat([say('Sábado ou domingo?'), new Error('Os créditos da IA acabaram.')], withBack(AI));
+    expect(texts(await c.wait(await toAgent(c)))).toContain('Ainda tem interesse?');
+  });
+
+  it.each([[0, 'Ainda tem interesse?'], [0.5, 'Posso ajudar com o dia?'], [0.99, 'Ficou alguma dúvida?']])('texto fixo sorteia entre o bloco e as variações (%s)', async (random, expected) => {
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(random);
+    const c = chat([say('Sábado ou domingo?')], withBack({ variants: ['Posso ajudar com o dia?', 'Ficou alguma dúvida?'] }));
+    const s = await c.wait(await toAgent(c));
+    spy.mockRestore();
+    expect(texts(s).at(-1)).toBe(expected);
+    expect(c.ai).toHaveBeenCalledTimes(1);
+  });
+
+  it('com IA só publica em fluxo com agente e na saída “Não respondeu”', () => {
+    const known = { stageIds: new Set(['novo', 'agendamento', 'interessado']), tagIds: new Set<string>(), liveFlows: [], accounts: [] };
+    const errors = (f: FlowGraph) => validateFlow(f.nodes, f.edges, known).filter((i) => i.level === 'error').map((i) => i.message).join(' | ');
+    expect(errors(withBack(AI))).not.toContain('retomada com IA');
+    const f = withBack(AI);
+    expect(errors({ ...f, edges: [...f.edges, e('prox>volta')] })).toContain('só pode vir de uma saída');
+  });
+
+  it('o pedido de retomada leva as travas e a orientação', () => {
+    const p = turnPrompt([{ from: 'robot', text: 'Sábado ou domingo?' }], NO_NOTES, new Date(), 0, { guide: 'Lembre do domingo.' });
+    expect(p).toContain('RETOMADA');
+    expect(p).toContain('Lembre do domingo.');
+    expect(p).not.toContain('Responda, de uma vez só');
+  });
+});
+
+describe('horário no card', () => {
+  it('dito depois do dia, também é gravado, sem mudar a etapa de novo', async () => {
+    const day = 'Sábado, 16/01';
+    const c = chat([say('Qual horário?', { notes: { area: '', day, time: '' } }), say('Anotado.', { notes: { area: '', day, time: '9h' } })]);
+    const s = await c.say(await toAgent(c), '9h');
+    expect(texts(s)).toContain('No card: Horário preferido: 9h');
+  });
+});

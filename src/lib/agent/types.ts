@@ -44,6 +44,8 @@ export interface AgentTurn {
   base: string;
   can: AgentCan;
   known: AgentNotes;
+  /** Retomada: a pessoa parou de responder, e a IA escreve a mensagem para chamar de volta. */
+  followUp?: { guide: string };
 }
 
 /** Uma fala da conversa, como o agente lê. */

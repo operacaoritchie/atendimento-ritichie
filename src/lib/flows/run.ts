@@ -11,6 +11,7 @@ import {
   MAX_PAUSE,
   optionHandle,
   replyTexts,
+  variantTexts,
   RETRIES,
   TIMEOUT,
   type FlowCondition,
@@ -369,6 +370,36 @@ export async function runFlow(input: {
     }
   }
 
+  /**
+   * O que a pergunta diz no lugar dos textos dela: a retomada escrita pela IA ou uma das variações.
+   * Null: os textos do bloco. Vazio: a IA achou melhor não chamar. Fica guardado para a fila não sortear nem cobrar de novo.
+   */
+  async function otherText(n: FlowNode, queued: boolean): Promise<string | null> {
+    const key = `retomada:${n.id}`;
+    if (queued) return out.vars[key] ?? null;
+    delete out.vars[key];
+    const d = n.data;
+    let text: string | null = null;
+    const brain = flow.nodes.find((x) => x.type === 'agent');
+    if (d.followMode === 'ai' && brain && deps.agent && inWindow()) {
+      const memo = agentMemo(out.vars[agentKey(brain.id)]);
+      try {
+        const reply = await deps.agent({ base: brain.data.base ?? '', can: brain.data.can ?? {}, known: memo.notes, followUp: { guide: d.followGuide ?? '' } });
+        text = reply.exit ? '' : reply.texts.join(' ');
+      } catch (err) {
+        // Sem a IA, saem os textos fixos: a retomada não se perde.
+        log('failed', n.id, err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (text === null) {
+      const variants = variantTexts(d);
+      const pick = variants.length ? Math.floor(deps.random() * (variants.length + 1)) : 0;
+      if (pick) text = variants[Math.min(pick, variants.length) - 1];
+    }
+    if (text !== null) out.vars[key] = text;
+    return text;
+  }
+
   let node = input.start;
   /** Parte do bloco que está saindo. Só o bloco que estava na fila começa do meio. */
   let part = 0;
@@ -413,7 +444,8 @@ export async function runFlow(input: {
             break;
           }
           const options = (d.options ?? []).filter((o) => o.title.trim());
-          const messages = (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl);
+          const other = n.type === 'question' ? await otherText(n, queued) : null;
+          const messages: FlowMessage[] = other === null ? (d.messages ?? []).filter((m) => m.text?.trim() || m.mediaUrl) : other ? [{ text: other }] : [];
           const queue: { message: OutMessage; wait: number }[] = [];
           for (const [i, { pause, ...m }] of messages.entries()) {
             const msg: OutMessage = { ...m, text: m.text ?? '' };
@@ -431,6 +463,7 @@ export async function runFlow(input: {
             await deliver(n, queue[i].message);
           }
           if (n.type === 'question' || waitsForOption(flow, n.id)) {
+            delete out.vars[`retomada:${n.id}`];
             leaveQueue();
             const ms = answerDeadline(flow, n.id);
             out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? remindAt(ms) : null };
@@ -557,6 +590,7 @@ export async function runFlow(input: {
           }
           if (reply) {
             const hadDay = !!memo.notes.day;
+            const hadTime = !!memo.notes.time;
             for (const { note, key } of AGENT_FIELDS) {
               if (!reply.notes[note]) continue;
               memo.notes = { ...memo.notes, [note]: reply.notes[note] };
@@ -567,6 +601,8 @@ export async function runFlow(input: {
               exit = 'equipe';
             }
             if (!hadDay && memo.notes.day && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: true });
+            // O horário dito depois do dia também vai para o card, sem mudar quem já está nele de etapa.
+            else if (!hadTime && memo.notes.time && d.can?.notes && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: false });
           }
           if (!exit && reply) {
             for (const [i, text] of reply.texts.entries()) {
