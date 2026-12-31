@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { systemPrompt, turnPrompt } from '@/lib/agent/prompt';
 import { isUrgent, readReply, unsafe, wantsPerson } from '@/lib/agent/rules';
 import { bubbles, typingMs } from '@/lib/agent/typing';
-import { AgentFailed, askInTest, loadAgent, saveAgent } from '@/lib/agent/settings';
+import { AgentFailed, askInTest } from '@/lib/agent/settings';
 import { NO_NOTES, type AgentReply } from '@/lib/agent/types';
 import { blockBody, blockHeight, cleanEdges, newBlock } from '@/lib/flows/blocks';
 import { nextNode } from '@/lib/flows/match';
@@ -216,9 +216,15 @@ describe('ritmo de conversa', () => {
 
 describe('trava da fase de teste', () => {
   const known = { stageIds: new Set(['novo', 'agendamento', 'interessado']), tagIds: new Set<string>(), liveFlows: [], accounts: [] };
-  it('o fluxo com agente não publica, e pede a base e as saídas', () => {
+  const exact: FlowNodeData = { trigger: 'keyword', keywords: [{ value: 'teste', match: 'exact' }] };
+  it('só publica começando por palavra exata, com aviso do modo teste, e pede a base e as saídas', () => {
     const errors = (f: FlowGraph) => validateFlow(f.nodes, f.edges, known).filter((i) => i.level === 'error').map((i) => i.message);
-    expect(errors(flow())).toEqual([expect.stringContaining('fase de teste')]);
+    const starting = (data: FlowNodeData) => ({ ...flow(), nodes: flow().nodes.map((x) => (x.id === 't' ? { ...x, data } : x)) });
+    expect(errors(starting(exact))).toEqual([]);
+    expect(validateFlow(starting(exact).nodes, flow().edges, known).map((i) => i.message).join()).toContain('números autorizados');
+    for (const data of [{ ...exact, keywords: [{ value: 'teste', match: 'contains' as const }] }, { trigger: 'any' as const }, { trigger: 'first' as const }, { trigger: 'ad' as const }]) expect(errors(starting(data)).join()).toContain('palavra-chave exata');
+    const jump = [n('t', 'trigger', exact), n('ir', 'goTo', { flowId: 'agente' })];
+    expect(validateFlow(jump, [e('t>ir')], { ...known, liveFlows: [{ id: 'agente', name: 'A', nodes: flow().nodes }] } as never).filter((i) => i.level === 'error').map((i) => i.message).join()).toContain('modo teste');
     expect(errors(flow({ ...agent, base: ' ' }, ['ia>urg>opt:urgencia'])).join()).toMatch(/base aprovada[^]*Urgência/);
   });
   it('fora do botão Testar, sem agente ligado, a conversa vai para a equipe e nada da IA sai', async () => {
@@ -243,24 +249,16 @@ describe('trava da fase de teste', () => {
   });
 });
 
-describe('gasto do teste', () => {
+describe('botão Testar', () => {
   const turn = { base: BASE, can: ALL, known: NO_NOTES };
-  beforeEach(() => {
-    const mem = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
-  });
   afterEach(() => vi.unstubAllGlobals());
-  it('soma por mês, conta a falha que custou e para no limite', async () => {
-    const fetch = vi.fn(async () => Response.json({ reply: say('Oi'), usd: 0.6 }));
+  it('manda o fluxo junto e conta a falha que custou', async () => {
+    const fetch = vi.fn<(url: string, init: { body: string }) => Promise<Response>>(async () => Response.json({ reply: say('Oi'), usd: 0.6 }));
     vi.stubGlobal('fetch', fetch);
-    saveAgent({ limit: 1 });
-    await askInTest(turn, []);
+    expect(await askInTest(turn, [], F)).toMatchObject({ usd: 0.6 });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ flowId: F });
     fetch.mockResolvedValueOnce(Response.json({ reply: null, error: 'A resposta tinha um valor que não está na base.', usd: 0.5 }));
     await expect(askInTest(turn, [])).rejects.toMatchObject({ usd: 0.5 });
-    expect(loadAgent().spent).toMatchObject({ usd: 1.1, replies: 2 });
-    await expect(askInTest(turn, [])).rejects.toThrow('limite do mês');
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(loadAgent(new Date('2099-01-01')).spent.usd).toBe(0);
   });
   it('sem base não chama a IA', async () => {
     await expect(askInTest({ ...turn, base: ' ' }, [])).rejects.toThrow('base aprovada');

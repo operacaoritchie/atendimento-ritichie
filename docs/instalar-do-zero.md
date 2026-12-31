@@ -48,7 +48,7 @@ npx supabase db push
 
 Sem terminal: abra o SQL Editor e rode cada arquivo de `supabase/migrations/`, um por vez, na ordem do nome. Com o conector do Supabase, uma IA pode usar `apply_migration` com cada arquivo.
 
-**Conferência:** `select count(*) from pg_tables where schemaname = 'public';` devolve 33.
+**Conferência:** `select count(*) from pg_tables where schemaname = 'public';` devolve 36.
 
 ## Passo 3. Segredos
 

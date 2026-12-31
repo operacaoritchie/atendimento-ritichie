@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({ zernioFetch: vi.fn(), pushToTeam: vi.fn(), askAgent: vi.fn(), hasAgentKey: vi.fn() }));
+vi.mock('@/lib/server/zernio', () => ({ zernioFetch: m.zernioFetch }));
+vi.mock('@/lib/server/push-team', () => ({ pushToTeam: m.pushToTeam }));
+vi.mock('@/lib/server/agent', () => ({ askAgent: m.askAgent, hasAgentKey: m.hasAgentKey }));
+
+import type { FlowGraph, FlowInbound, FlowNode, FlowNodeData, NodeType } from '@/lib/flows/types';
+import { handleInbound, runDue, startFlow } from '@/lib/server/flows';
+
+const IA = '00000000-0000-4000-8000-000000000001';
+const VIVO = '00000000-0000-4000-8000-000000000002';
+const n = (id: string, type: NodeType, data: FlowNodeData = {}): FlowNode => ({ id, type, data, position: { x: 0, y: 0 } });
+const e = (source: string, target: string, sourceHandle?: string) => ({ id: `${source}>${target}`, source, target, sourceHandle });
+const agentFlow: FlowGraph = {
+  id: IA, name: 'Agente', version: 1,
+  nodes: [
+    n('t', 'trigger', { manual: true, trigger: 'keyword', keywords: [{ value: 'TESTE AGENTE', match: 'exact' }] }), n('q', 'question', { messages: [{ text: 'O que quer melhorar?' }] }),
+    n('ia', 'agent', { base: 'Preço: R$ 500.', can: {}, amount: 2, unit: 'hours', stages: ['novo'] }), n('urg', 'message', { messages: [{ text: 'Ligue 192.' }] }), n('eq', 'message', { messages: [{ text: 'Chamei a equipe.' }] }), n('fim', 'handoff'),
+    n('volta', 'question', { messages: [{ text: 'Ainda aí?' }] }),
+  ],
+  edges: [e('t', 'q'), e('q', 'ia'), e('ia', 'urg', 'opt:urgencia'), e('ia', 'eq', 'opt:equipe'), e('eq', 'fim'), e('urg', 'fim'), e('ia', 'volta', 'timeout'), e('volta', 'ia')],
+};
+const liveFlow: FlowGraph = { id: VIVO, name: 'No ar', version: 1, nodes: [n('t', 'trigger', { trigger: 'any' }), n('oi', 'message', { messages: [{ text: 'Oi do fluxo de sempre' }] })], edges: [e('t', 'oi')] };
+
+const event = (text: string): FlowInbound => ({ kind: 'message', eventId: 'ev', accountId: 'WA', platform: 'whatsapp', conversationId: 'c', text, payload: null, username: null, name: 'Ana', phone: '+5531900000000', at: new Date().toISOString() }) as unknown as FlowInbound;
+const person = (over = {}) => ({ id: 'P', accountId: 'WA', conversationId: 'c', platform: 'whatsapp', username: null, name: 'Ana', phone: '+5531900000000', fields: {}, tagIds: [], lastInboundAt: new Date().toISOString(), optedOut: false, paused: false, ...over });
+const session = (nodeId: string, vars: Record<string, string> = {}) => ({ id: 'S', nodeId, waiting: 'reply', vars, flow: agentFlow });
+
+function db(o: { may?: string; flows?: FlowGraph[]; person?: object; session?: object | null; logFails?: boolean; stopped?: boolean } = {}) {
+  const base = { person: person(o.person), flows: o.flows ?? [agentFlow, liveFlow], session: o.session ?? null };
+  const rpc = vi.fn<(name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>>(async (name) => {
+    if (name === 'flow_begin') return { data: { status: 'ok', first: false, ...base }, error: null };
+    if (name === 'flow_due') return { data: [base], error: null };
+    if (name === 'agent_may_reply') return o.may === 'erro' ? { data: null, error: { message: 'x' } } : { data: o.may ?? 'ok', error: null };
+    if (name === 'agent_log') return o.logFails ? { data: null, error: { message: 'x' } } : { data: !!o.stopped, error: null };
+    return { data: null, error: null };
+  });
+  const called = (name: string) => rpc.mock.calls.filter(([x]) => x === name).map(([, a]) => a as Record<string, never>);
+  return { db: { rpc } as never, called, result: () => called('flow_commit')[0].p_result as unknown as { handoff?: boolean; events: { kind: string; detail?: string }[]; session: { status: string; nodeId?: string; vars: Record<string, string> } } };
+}
+const calls = () => m.zernioFetch.mock.calls.map(([path, init]) => ((path as string).endsWith('/typing') ? '…' : (JSON.parse((init as { body: string }).body) as { message: string }).message));
+const sent = () => calls().filter((x) => x !== '…');
+const reply = (texts: string[], exit: string | null = null) => ({ reply: { exit, texts, buttons: [], notes: { area: '', day: '', time: '' } }, usd: 0.01 });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => { queueMicrotask(fn); return 0; }) as never);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  m.zernioFetch.mockImplementation(async () => Response.json({}));
+  m.pushToTeam.mockResolvedValue(null);
+  m.hasAgentKey.mockReturnValue(true);
+  m.askAgent.mockResolvedValue(reply(['O preço é R$ 500.', 'Quer marcar?']));
+});
+
+describe('quem pode falar com o agente', () => {
+  it.each(['number', 'off', 'limit', 'erro'])('%s: a palavra não chama o agente, e o fluxo de sempre atende', async (may) => {
+    const x = db({ may });
+    expect(await handleInbound(x.db, 'tk', event('teste agente'))).toBe('started');
+    expect(sent()).toEqual(['Oi do fluxo de sempre']);
+    expect(m.askAgent).not.toHaveBeenCalled();
+  });
+  it('autorizado: começa pela palavra; outra mensagem segue no fluxo de sempre', async () => {
+    expect(await handleInbound(db().db, 'tk', event('Teste agente'))).toBe('started');
+    expect(await handleInbound(db().db, 'tk', event('oi'))).toBe('started');
+    expect(sent()).toEqual(['O que quer melhorar?', 'Oi do fluxo de sempre']);
+  });
+  it('sem fluxo de agente no ar, nada muda: nem consulta o banco', async () => {
+    const x = db({ flows: [liveFlow] });
+    await handleInbound(x.db, 'tk', event('teste agente'));
+    expect(x.called('agent_may_reply')).toEqual([]);
+    expect(calls()).toEqual(['Oi do fluxo de sempre']);
+  });
+  it('a equipe não consegue iniciar para quem não está autorizado', async () => {
+    expect(await startFlow(db({ may: 'number' }).db, 'tk', event('oi'), IA)).toEqual({ status: 'not_live' });
+    expect(await startFlow(db().db, 'tk', event('oi'), IA)).toEqual({ status: 'started' });
+  });
+  it('a palavra recomeça mesmo com a equipe já chamada; outra mensagem na pausa fica quieta', async () => {
+    const x = db({ person: { paused: true }, session: session('ia') });
+    expect(await handleInbound(x.db, 'tk', event('teste agente'))).toBe('started');
+    expect(x.called('agent_test_restart')).toHaveLength(1);
+    expect(await handleInbound(db({ person: { paused: true } }).db, 'tk', event('oi'))).toBe('paused');
+    expect(await handleInbound(db({ person: { optedOut: true } }).db, 'tk', event('teste agente'))).toBe('opted_out');
+  });
+});
+
+describe('a conversa', () => {
+  it('responde em mensagens separadas, com digitando antes, registra o custo e lembra o que foi dito', async () => {
+    const talk = JSON.stringify([{ from: 'robot', text: 'O que quer melhorar?' }]);
+    const x = db({ session: session('q', { conversa: talk }) });
+    expect(await handleInbound(x.db, 'tk', event('Quanto custa?'))).toBe('resumed');
+    expect(calls()).toEqual(['…', 'O preço é R$ 500.', '…', 'Quer marcar?']);
+    expect(m.askAgent.mock.calls[0][0].lines).toEqual([{ from: 'robot', text: 'O que quer melhorar?' }, { from: 'person', text: 'Quanto custa?' }]);
+    const [log] = x.called('agent_log');
+    expect(log).toMatchObject({ p_flow: IA, p_data: { action: 'responder', usd: 0.01, reply: 'O preço é R$ 500.\nQuer marcar?' } });
+    expect(JSON.stringify(log)).not.toContain('Quanto custa');
+    expect(x.result().session).toMatchObject({ status: 'waiting', nodeId: 'ia' });
+    expect(JSON.parse(x.result().session.vars.conversa)).toHaveLength(4);
+  });
+  it('urgência não passa pela IA', async () => {
+    await handleInbound(db({ session: session('ia') }).db, 'tk', event('estou com falta de ar'));
+    expect(sent()).toEqual(['Ligue 192.']);
+    expect(m.askAgent).not.toHaveBeenCalled();
+    expect(m.pushToTeam).toHaveBeenCalled();
+  });
+  it('PARAR vale no meio da conversa', async () => {
+    const x = db({ session: session('ia') });
+    expect(await handleInbound(x.db, 'tk', event('PARAR'))).toBe('opted_out');
+    expect(m.askAgent).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['desligaram no meio', { may: 'off' }], ['limite', { may: 'limit' }], ['registro falhou', { logFails: true }],
+  ])('%s: nada da IA sai, e a equipe assume', async (_name, o) => {
+    const x = db({ ...o, session: session('ia') });
+    await handleInbound(x.db, 'tk', event('Quanto custa?'));
+    expect(sent()).toEqual(['Chamei a equipe.']);
+    expect(x.result().handoff).toBe(true);
+  });
+  it('sem chave ou com falha da IA, a equipe assume, e o custo da falha é registrado', async () => {
+    m.hasAgentKey.mockReturnValueOnce(false);
+    await handleInbound(db({ session: session('ia') }).db, 'tk', event('Quanto custa?'));
+    m.askAgent.mockResolvedValueOnce({ reply: null, error: 'A IA não respondeu agora.', usd: 0.02 });
+    const x = db({ session: session('ia') });
+    await handleInbound(x.db, 'tk', event('Quanto custa?'));
+    expect(sent()).toEqual(['Chamei a equipe.', 'Chamei a equipe.']);
+    expect(x.called('agent_log')[0]).toMatchObject({ p_data: { action: 'falha', usd: 0.02 } });
+  });
+  it('a resposta que bate no limite ainda sai, e a equipe é avisada do desligamento', async () => {
+    await handleInbound(db({ session: session('ia'), stopped: true }).db, 'tk', event('Quanto custa?'));
+    expect(sent()).toHaveLength(2);
+    expect(m.pushToTeam.mock.calls.map(([, , p]) => (p as { title: string }).title)).toEqual(['Agente de IA desligado']);
+  });
+  it('digitando que falha não segura a mensagem', async () => {
+    m.zernioFetch.mockImplementation(async (path: string) => { if (path.endsWith('/typing')) throw new Error('x'); return Response.json({}); });
+    await handleInbound(db({ session: session('ia') }).db, 'tk', event('Quanto custa?'));
+    expect(sent()).toHaveLength(2);
+  });
+  it('canal cheio: insiste, sem pedir outra resposta à IA', async () => {
+    const now = vi.spyOn(Date, 'now');
+    let full = true;
+    let t = Date.parse('2026-12-31T12:00:00Z');
+    now.mockImplementation(() => (t += 6_000));
+    m.zernioFetch.mockImplementation(async (path: string) => {
+      if (path.endsWith('/messages') && full) { full = false; return new Response('{}', { status: 429, headers: { 'retry-after': '1' } }); }
+      return Response.json({});
+    });
+    await handleInbound(db({ session: session('ia'), person: { lastInboundAt: new Date(t).toISOString() } }).db, 'tk', event('Quanto custa?'));
+    now.mockRestore();
+    expect(sent()).toEqual(['O preço é R$ 500.', 'O preço é R$ 500.', 'Quer marcar?']);
+    expect(m.askAgent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('lembrete do relógio', () => {
+  it('sai com o agente ligado, e não sai se desligaram ou tiraram o número', async () => {
+    await runDue(db({ session: session('ia') }).db, 'tk');
+    expect(sent()).toEqual(['Ainda aí?']);
+    for (const may of ['off', 'number']) await runDue(db({ may, session: session('ia') }).db, 'tk');
+    expect(sent()).toHaveLength(1);
+  });
+});

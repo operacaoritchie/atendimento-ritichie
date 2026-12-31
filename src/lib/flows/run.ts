@@ -53,6 +53,8 @@ export interface FlowDeps {
   follows(): Promise<boolean | null>;
   /** Uma resposta do Agente de IA. Lança se não houver. Sem isto, o bloco passa a conversa para a equipe. */
   agent?(turn: AgentTurn): Promise<AgentReply>;
+  /** Mostra “digitando…” para a pessoa. Nunca lança. */
+  typing?(): Promise<void>;
   /** Etapa em que o card da pessoa está. Null: ainda não tem card. */
   stage?(): Promise<string | null>;
   /** Cada acontecimento na hora em que ocorre (o teste mostra na conversa). */
@@ -367,6 +369,7 @@ export async function runFlow(input: {
   async function rest(wanted: number) {
     const ms = Math.min(wanted, Math.max(GAP_MS, pauseLeft));
     pauseLeft -= ms;
+    if (typed) await deps.typing?.();
     await deps.sleep(ms);
   }
   const leaveQueue = () => {
@@ -527,7 +530,8 @@ export async function runFlow(input: {
           else if (wantsPerson(said) || memo.replies >= (d.maxReplies || MAX_REPLIES_DEFAULT) || (stage && !d.stages!.includes(stage))) exit = 'equipe';
           else {
             try {
-              if (!deps.agent) throw new Error('O Agente de IA só responde no botão Testar da tela.');
+              if (!deps.agent) throw new Error('Neste ensaio a IA não responde. Para ver as respostas dela, use o botão Testar da tela.');
+              await deps.typing?.();
               reply = await deps.agent({ base: d.base ?? '', can: d.can ?? {}, known: memo.notes });
               exit = reply.exit;
               out.understood = true;

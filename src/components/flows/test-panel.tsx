@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { FlowContext } from '@/hooks/useFlows';
 import { askInTest, usd } from '@/lib/agent/settings';
+import type { AgentLine, AgentTurn } from '@/lib/agent/types';
 import { typingMs } from '@/lib/agent/typing';
 import { LIST_BUTTON } from '@/lib/flows/message';
 import { simArrive, simSay, simWait, startSim, type SimState } from '@/lib/flows/simulate';
@@ -30,7 +31,7 @@ export function TestPanel({ flow, ctx, onVisited, onClose }: { flow: FlowGraph; 
   const [shown, setShown] = useState(0);
   /** O que a pessoa acabou de escrever, enquanto a resposta não chega. */
   const [pending, setPending] = useState<string | null>(null);
-  const names = { ...ctx.names, agent: askInTest };
+  const names = { ...ctx.names, agent: (turn: AgentTurn, said: AgentLine[]) => askInTest(turn, said, flow.id) };
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Com chaves: no Chrome novo o scrollIntoView devolve uma promessa, e o React a trataria como limpeza.

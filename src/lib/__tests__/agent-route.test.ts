@@ -9,13 +9,18 @@ const answer = (over: object = {}) => ({
   content: [{ type: 'text', text: JSON.stringify({ acao: 'responder', mensagens: ['O preenchimento é R$ 500 por ml.'], botoes: [], area: '', dia: '', horario: '' }) }], ...over,
 });
 const body = { base: 'Preenchimento: R$ 500 por ml.', can: { answers: true }, known: { area: '', day: '', time: '' }, lines: [{ from: 'person', text: 'Quanto custa?' }] };
+const rpc = vi.fn();
+const spent = (value: number) => rpc.mockImplementation(async (name: string) => ({ data: name === 'agent_status' ? { spent: value, limit: 10 } : false, error: null }));
+const admin = { member: { role: 'admin' }, db: { rpc } };
 let upstream: ReturnType<typeof vi.fn>;
 const post = async (b: unknown = body) => (await import('@/app/api/flows/agent/route')).POST(new Request('https://crm.test/api/flows/agent', { method: 'POST', body: JSON.stringify(b) }));
 const json = async (r: Response) => (await r.json()) as { reply: unknown; error?: string; usd: number };
 
 beforeEach(() => {
+  rpc.mockReset();
+  spent(0);
   vi.stubEnv('ANTHROPIC_API_KEY', 'chave-falsa');
-  access.getAccess.mockResolvedValue({ member: { role: 'admin' } });
+  access.getAccess.mockResolvedValue(admin);
   upstream = vi.fn(async () => Response.json(answer()));
   vi.stubGlobal('fetch', upstream);
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -32,7 +37,7 @@ describe('rota do agente', () => {
     expect((await post()).status).toBe(403);
     access.getAccess.mockResolvedValue(Response.json({ error: 'x' }, { status: 401 }));
     expect((await post()).status).toBe(401);
-    access.getAccess.mockResolvedValue({ member: { role: 'admin' } });
+    access.getAccess.mockResolvedValue(admin);
     vi.stubEnv('ANTHROPIC_API_KEY', '');
     expect((await post()).status).toBe(503);
     expect(upstream).not.toHaveBeenCalled();
@@ -63,6 +68,19 @@ describe('rota do agente', () => {
     const r = await json(await post());
     expect(r.error).toContain(says);
     expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)).not.toContain('Quanto custa');
+  });
+  it('no limite do mês, ou sem conseguir conferir, não chama a IA', async () => {
+    spent(10);
+    expect((await post()).status).toBe(409);
+    rpc.mockResolvedValue({ data: null, error: { message: 'x' } });
+    expect((await post()).status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it('registra a resposta e o custo, sem o que a pessoa escreveu', async () => {
+    await post();
+    const [, row] = rpc.mock.calls.find(([name]) => name === 'agent_log_test')!;
+    expect(row).toEqual({ p_data: expect.objectContaining({ action: 'responder', reply: 'O preenchimento é R$ 500 por ml.', usd: 0.014 }) });
+    expect(JSON.stringify(row)).not.toContain('Quanto custa');
   });
   it('a chave nunca vai para a tela: só diz se existe', async () => {
     const { GET } = await import('@/app/api/flows/agent/route');

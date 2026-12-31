@@ -6,7 +6,8 @@ import type { AgentCan, AgentLine, AgentNotes, AgentReply } from '@/lib/agent/ty
 /** Conversa com a IA. A chave fica só aqui, no servidor. */
 
 const MODEL = 'claude-opus-5-6';
-const TIMEOUT_MS = 40_000;
+/** O banco solta a pessoa em 90 segundos: a IA e as pausas da conversa precisam caber nisso. */
+const TIMEOUT_MS = 35_000;
 /** US$ por milhão de tokens deste modelo. Se outro modelo responder no lugar, o custo é aproximado. */
 const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
 
