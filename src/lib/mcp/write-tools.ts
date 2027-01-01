@@ -75,7 +75,7 @@ function cleanColor(value: string | undefined, fallback: string): string {
   return value.toLowerCase();
 }
 
-type LeadLite = Pick<Lead, 'id' | 'name' | 'stage_id' | 'platform' | 'account_id' | 'conversation_id'>;
+type LeadLite = Pick<Lead, 'id' | 'name' | 'stage_id' | 'platform' | 'account_id' | 'conversation_id' | 'call_at'>;
 
 /** O lead, como a pessoa o enxerga. O que o banco não devolve é tratado como inexistente. */
 export async function loadLead(db: SupabaseClient, rawId: string): Promise<LeadLite> {
@@ -83,7 +83,7 @@ export async function loadLead(db: SupabaseClient, rawId: string): Promise<LeadL
   if (!UUID.test(id)) throw new McpToolError('Informe o id do lead (o campo "id" que a busca devolve).');
   const { data, error } = await db
     .from('leads')
-    .select('id, name, stage_id, platform, account_id, conversation_id')
+    .select('id, name, stage_id, platform, account_id, conversation_id, call_at')
     .eq('id', id)
     .maybeSingle();
   dbFail(error, 'ler o lead');
@@ -96,7 +96,7 @@ async function loadFunnel(db: SupabaseClient): Promise<{ pipelines: Pipeline[]; 
     db.from('pipelines').select('id, name, position, is_default').order('position'),
     db
       .from('pipeline_stages')
-      .select('id, pipeline_id, slug, name, position, color, kind, meta_event, meta_event_whatsapp')
+      .select('id, pipeline_id, slug, name, position, color, kind, needs_date, meta_event, meta_event_whatsapp')
       .order('position'),
   ]);
   dbFail(pipelines.error, 'ler os pipelines');
@@ -181,6 +181,9 @@ export async function moverLead(ctx: McpContext, args: MoverLeadArgs) {
     situacao: KIND_LABEL[target.kind],
     ...(patch.closed_reason ? { motivo: patch.closed_reason } : {}),
     ...(patch.deal_value !== undefined ? { valor: patch.deal_value } : {}),
+    ...(target.needs_date && target.kind === 'open' && !lead.call_at
+      ? { sem_data: 'Esta etapa só conta na meta com data marcada, e o card está sem data. A data é marcada no painel do lead.' }
+      : {}),
     ...(sendsMeta
       ? { aviso: 'Esta etapa está ligada a um evento de conversão da Meta: se o lead veio de anúncio, o evento sai na próxima sincronização do CRM.' }
       : {}),

@@ -120,11 +120,22 @@ function StageRow({
       >
         <Trash2 className="size-4" />
       </Button>
+      {stage.kind === 'open' && (
+        <label className="flex w-full items-center gap-2 pl-10 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={stage.needs_date ?? false}
+            disabled={update.isPending}
+            onChange={(e) => update.mutate({ id: stage.id, patch: { needs_date: e.target.checked } })}
+          />
+          Só conta na meta com data marcada
+        </label>
+      )}
       {confirmDialog}
     </li>
   );
 }
-
 
 function TagRow({ tag, count }: { tag: Tag; count: number }) {
   const { update, remove } = useTagActions();
@@ -365,7 +376,7 @@ function FunnelSettings() {
                 </ul>
                 <p className="text-xs text-muted-foreground">
                   Dica: deixe as etapas de ganho e perdido no fim. “Novo lead” do pipeline padrão recebe os
-                  leads novos e não pode ser excluída. O tipo da etapa decide o que acontece ao mover um lead para ela.
+                  leads novos e não pode ser excluída. O tipo da etapa decide o que acontece ao mover um lead para ela. Com “Só conta na meta com data marcada”, mover para a etapa pergunta a data, e quem fica sem data não entra na meta nem na conversão.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--chat-border)] p-3">

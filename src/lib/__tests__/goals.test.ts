@@ -6,6 +6,7 @@ import {
   monthBounds,
   monthLabel,
   openValueFor,
+  pendingFor,
   realizedFor,
   type GoalProgressData,
 } from '../goals';
@@ -172,5 +173,25 @@ describe('goalName e goalUnit', () => {
   });
   it('meta em R$ não tem unidade', () => {
     expect(goalUnit({ name: 'Faturamento', kind: 'revenue', stage_id: null })).toBe('');
+  });
+});
+
+describe('pendingFor', () => {
+  const rows: GoalProgressData = {
+    won: 0, won_value: 0, open_count: 0, open_value: 0, by_owner: [],
+    by_stage: [
+      { stage_id: 'agenda', owner_id: 'ana', count: 2, value: 0, pending: 5 },
+      { stage_id: 'agenda', owner_id: 'bia', count: 1, value: 0, pending: 1 },
+      { stage_id: 'outra', owner_id: 'ana', count: 9, value: 0 },
+    ],
+  };
+  it('soma quem ficou sem data, da empresa ou de uma pessoa, sem contar no realizado', () => {
+    expect(pendingFor({ stage_id: 'agenda', owner_id: null }, rows)).toBe(6);
+    expect(pendingFor({ stage_id: 'agenda', owner_id: 'ana' }, rows)).toBe(5);
+    expect(realizedFor({ stage_id: 'agenda', owner_id: null, kind: 'enrollments' }, rows)).toBe(3);
+  });
+  it('etapa que não exige data e meta de venda dão zero', () => {
+    expect(pendingFor({ stage_id: 'outra', owner_id: null }, rows)).toBe(0);
+    expect(pendingFor({ stage_id: null, owner_id: null }, rows)).toBe(0);
   });
 });

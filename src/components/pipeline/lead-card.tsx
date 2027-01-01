@@ -34,6 +34,7 @@ export function LeadCard({
   compact = false,
   canDrag = true,
   showValue = true,
+  needsDate = false,
   onOpen,
   onDragStart,
   onDragEnd,
@@ -51,6 +52,8 @@ export function LeadCard({
   canDrag?: boolean;
   /** Sem permissão de ver valores, o R$ some do cartão. */
   showValue?: boolean;
+  /** A etapa só conta com data marcada: sem data, o cartão avisa. */
+  needsDate?: boolean;
   onOpen: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
@@ -63,7 +66,7 @@ export function LeadCard({
   const days = daysSince(lead.stage_changed_at);
   const stale = open ? staleLevel(days) : null;
   const dateTypes = useDateTypes();
-  const alert = cardAlert(lead, open, new Date(), resolveDateType(lead, dateTypes.data ?? []));
+  const alert = cardAlert(lead, open, new Date(), resolveDateType(lead, dateTypes.data ?? []), needsDate);
   const name = leadName(lead);
   const showMoneyHere = showValue && lead.deal_value !== null;
   const hover = [

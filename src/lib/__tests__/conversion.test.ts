@@ -3,7 +3,8 @@ import { conversionView, saleName } from '@/lib/conversion';
 import type { FunnelStage } from '@/lib/crm-metrics';
 
 const stage = (id: string, kind: string, name = id): FunnelStage => ({
-  id, kind, name, slug: id, color: '#000', reached: 0, won: 0, entered: 0, open_now: 0, open_without_value: 0,
+  id, kind, name, slug: id, color: '#000',
+  needs_date: false, reached: 0, pending: 0, won: 0, entered: 0, entered_pending: 0, open_now: 0, open_without_value: 0,
 });
 const FUNNEL = [stage('novo', 'open'), stage('agenda', 'open', 'Agendamento'), stage('compra', 'won', 'Compra efetuada')];
 const ids = (goals: (string | null)[]) => {

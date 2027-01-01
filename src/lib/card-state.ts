@@ -33,14 +33,15 @@ const NONE: CardAlert = { level: null, text: '', alert: false };
 /**
  * Resume o estado do cartão em UMA linha e UMA cor. Ordem: o mais urgente ganha
  * (robô chamou a equipe, espera crítica, ação ou data marcada atrasada, janela grátis por fechar, espera em
- * atenção, ação de hoje). Sem
- * alerta, mostra o próximo compromisso em cinza. Só vale para leads em andamento.
+ * atenção, ação de hoje, falta de data em etapa que exige data). Sem alerta, mostra o próximo compromisso em cinza. Só vale para leads em andamento.
  */
 export function cardAlert(
   lead: Lead,
   open: boolean,
   now: Date = new Date(),
   dateType?: DateType,
+  /** A etapa só conta com data marcada. */
+  needsDate = false,
 ): CardAlert {
   if (!open) return NONE;
   const dateName = dateType?.name ?? 'Call';
@@ -64,6 +65,8 @@ export function cardAlert(
   if (action === 'today') {
     return { level: 'amber', text: `${lead.next_action} · ${formatDueLabel(lead.next_action_at, now)}`, alert: true };
   }
+
+  if (needsDate && !lead.call_at) return { level: 'amber', text: 'Sem data marcada', alert: true };
 
   if (lead.call_at && call) {
     return { level: null, text: `${dateName} ${formatDueLabel(lead.call_at, now, dateOnly)}`, alert: false };

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { CloseLeadDialog } from '@/components/pipeline/close-lead-dialog';
+import { DateLeadDialog } from '@/components/pipeline/date-lead-dialog';
 import { toast } from 'sonner';
 import { useMe, useUpdateLead } from '@/hooks/useCrm';
 import { canMove } from '@/lib/crm-access';
@@ -9,7 +10,7 @@ import type { Lead, PipelineStage } from '@/lib/crm-types';
 
 /**
  * Move um lead de etapa. Etapas "em andamento" movem direto; ganho e perda
- * abrem antes a janela de motivo (e valor). Renderize `dialog` na tela.
+ * abrem antes a janela de motivo (e valor), e etapa que só conta com data pergunta a data. Renderize `dialog` na tela.
  */
 export function useStageMove(stages: PipelineStage[]) {
   const update = useUpdateLead();
@@ -24,14 +25,25 @@ export function useStageMove(stages: PipelineStage[]) {
     }
     const stage = stages.find((s) => s.id === stageId);
     if (!stage) return;
-    if (stage.kind === 'open') {
+    if (stage.kind === 'open' && !(stage.needs_date && !lead.call_at)) {
       update.mutate({ id: lead.id, patch: { stage_id: stageId } });
     } else {
       setPending({ lead, stage });
     }
   }
 
-  const dialog = (
+  const open = pending?.stage.kind === 'open';
+  const dialog = open ? (
+    <DateLeadDialog
+      lead={pending.lead}
+      stage={pending.stage}
+      onCancel={() => setPending(null)}
+      onConfirm={(date) => {
+        update.mutate({ id: pending.lead.id, patch: { stage_id: pending.stage.id, ...date } });
+        setPending(null);
+      }}
+    />
+  ) : (
     <CloseLeadDialog
       lead={pending?.lead ?? null}
       stage={pending?.stage ?? null}

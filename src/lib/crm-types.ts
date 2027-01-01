@@ -20,6 +20,8 @@ export interface PipelineStage {
   color: string;
   /** open = em andamento; won = matriculado; lost = perdido. */
   kind: StageKind;
+  /** Só conta na meta e no Dashboard com data marcada no card. Vale em etapa em andamento. */
+  needs_date?: boolean;
   /** Evento enviado à Meta pelo caminho do formulário quando o lead chega aqui (nulo = nenhum). */
   meta_event: 'QualifiedLead' | 'Purchase' | null;
   /** Mesmo, pelo caminho do WhatsApp (clique no anúncio). Pode ser diferente do formulário. */

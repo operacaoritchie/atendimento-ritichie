@@ -146,3 +146,16 @@ describe('robô chamou a equipe', () => {
     expect(cardAlert(called(5), false, NOW).alert).toBe(false);
   });
 });
+
+describe('etapa que só conta com data marcada', () => {
+  it('sem data, avisa; com data, mostra a data', () => {
+    expect(cardAlert(lead(), true, NOW, undefined, true)).toEqual({ level: 'amber', text: 'Sem data marcada', alert: true });
+    const dated = lead({ call_at: new Date(NOW.getTime() + 48 * H).toISOString() });
+    expect(cardAlert(dated, true, NOW, undefined, true).text).toMatch(/^Call/);
+  });
+  it('não passa na frente de ação atrasada, nem aparece em lead encerrado', () => {
+    const late = lead({ next_action: 'Ligar', next_action_at: new Date(NOW.getTime() - 48 * H).toISOString() });
+    expect(cardAlert(late, true, NOW, undefined, true).text).toBe('Ligar · atrasada');
+    expect(cardAlert(lead(), false, NOW, undefined, true).text).toBe('');
+  });
+});

@@ -25,13 +25,14 @@ import {
   monthBounds,
   monthLabel,
   openValueFor,
+  pendingFor,
   realizedFor,
   type Goal,
   type GoalKind,
   type GoalProgressData,
   type MonthBounds,
 } from '@/lib/goals';
-import { cn } from '@/lib/utils';
+import { cn, plural } from '@/lib/utils';
 
 function formatAmount(kind: GoalKind, value: number): string {
   return kind === 'revenue' ? formatBRL(value) || 'R$ 0' : String(Math.round(value));
@@ -57,6 +58,7 @@ function GoalBar({
     daysLeft: bounds.daysLeft,
     open,
   });
+  const pending = pendingFor(goal, data);
   const name = goalName(goal, stageName);
   const unit = goalUnit(goal, stageName);
   const withUnit = (value: number) => `${formatAmount(goal.kind, value)}${unit ? ` ${unit}` : ''}`;
@@ -101,6 +103,11 @@ function GoalBar({
             : `Para bater, faltam ${withUnit(status.remaining)} em ${bounds.daysLeft} ${
                 bounds.daysLeft === 1 ? 'dia' : 'dias'
               }.`}
+        </p>
+      )}
+      {pending > 0 && (
+        <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+          {plural(pending, 'lead não conta', 'leads não contam')} por estar sem data marcada no card.
         </p>
       )}
       {status.coverage !== null && open !== null && (

@@ -449,7 +449,7 @@ export function useStageAdmin() {
   };
 
   const update = useMutation({
-    mutationFn: (v: { id: string; patch: Partial<Pick<PipelineStage, 'name' | 'color' | 'kind'>> }) =>
+    mutationFn: (v: { id: string; patch: Partial<Pick<PipelineStage, 'name' | 'color' | 'kind' | 'needs_date'>> }) =>
       run(() => createClient().from('pipeline_stages').update(v.patch).eq('id', v.id)),
     onSuccess: refresh,
     onError,

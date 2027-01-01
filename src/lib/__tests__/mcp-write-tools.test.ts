@@ -142,6 +142,20 @@ describe('moverLead', () => {
     expect(out.aviso).toMatch(/Meta/);
   });
 
+  it('etapa que só conta com data marcada: avisa quando o card está sem data', async () => {
+    const plain = (await moverLead(ctx(), { id: L1, etapa: 'Agendamento' })) as { sem_data?: string };
+    expect(plain.sem_data).toBeUndefined();
+
+    const d = data();
+    d.tables.pipeline_stages = d.tables.pipeline_stages.map((s) => (s.id === S_CALL ? { ...s, needs_date: true } : s));
+    const out = (await moverLead(ctx(member(), d), { id: L1, etapa: 'Agendamento' })) as { sem_data?: string };
+    expect(out.sem_data).toMatch(/data marcada/);
+
+    d.tables.leads = d.tables.leads.map((l) => (l.id === L1 ? { ...l, stage_id: S_NEW, call_at: '2027-01-05T13:00:00Z' } : l));
+    const dated = (await moverLead(ctx(member(), d), { id: L1, etapa: 'Agendamento' })) as { sem_data?: string };
+    expect(dated.sem_data).toBeUndefined();
+  });
+
   it('ganho e perda exigem motivo, e nada é gravado sem ele', async () => {
     const c = ctx();
     await expect(moverLead(c, { id: L1, etapa: 'Compra' })).rejects.toThrow(/informe o motivo/);

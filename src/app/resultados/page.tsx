@@ -23,6 +23,7 @@ import {
   pctLabel,
   PERIODS,
   periodRange,
+  type FunnelStage,
   type MetricsData,
   type PeriodKey,
 } from '@/lib/crm-metrics';
@@ -34,6 +35,15 @@ import { cn, plural } from '@/lib/utils';
 function convLink(lead: Lead) {
   if (!hasConversation(lead.conversation_id)) return '/pipeline';
   return `/?conversation=${encodeURIComponent(`${lead.account_id}:${lead.conversation_id}`)}`;
+}
+
+/** O que o número da etapa conta, quem ficou de fora e quantos estão nela agora (o que o Pipeline mostra). */
+function stageHint(s: FunnelStage): string {
+  return [
+    s.needs_date ? 'com data marcada, no período' : 'entraram no período',
+    ...(s.entered_pending > 0 ? [`${s.entered_pending} sem data, não contam`] : []),
+    `${s.open_now} na etapa agora`,
+  ].join(' · ');
 }
 
 function Overview({
@@ -59,7 +69,7 @@ function Overview({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Leads novos" value={String(k.leads)} hint={`${k.open_now} em andamento agora`} />
         {view.stages.map((s) => (
-          <StatCard key={s.id} label={s.name} value={String(s.entered)} hint="entraram nesta etapa no período" />
+          <StatCard key={s.id} label={s.name} value={String(s.entered)} hint={stageHint(s)} />
         ))}
         <StatCard
           label="Faturamento"
@@ -89,7 +99,7 @@ function Overview({
           label="Conversão"
           value={rates}
           hint={
-            last && view.sale
+            last && last.reached > 0 && view.sale
               ? `${last.won} de ${last.reached} de ${last.name} compraram`
               : `${last ? last.reached : k.cohort_won} de ${k.leads} leads do período`
           }
@@ -141,6 +151,7 @@ function FunnelPanel({ m }: { m: MetricsData }) {
             value: s.reached,
             color: s.color,
             display: `${s.reached} · ${pctLabel(s.reached, top)}`,
+            sub: s.pending > 0 ? `${s.pending} sem data marcada, não contam` : undefined,
           }))}
         />
       )}

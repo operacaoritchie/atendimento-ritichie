@@ -23,8 +23,11 @@ export interface GoalProgressData {
   open_count: number;
   open_value: number;
   by_owner: { owner_id: string | null; won: number; won_value: number; open_value: number }[];
-  /** Quantos leads entraram em cada etapa no período, por responsável (e o valor deles hoje). */
-  by_stage?: { stage_id: string; owner_id: string | null; count: number; value: number }[];
+  /**
+   * Quantos leads entraram em cada etapa no período, por responsável (e o valor deles hoje).
+   * `pending`: entraram sem data marcada em etapa que exige data; não estão em `count`.
+   */
+  by_stage?: { stage_id: string; owner_id: string | null; count: number; value: number; pending?: number }[];
 }
 
 const BR_OFFSET_MS = 3 * 3600_000; // Brasília e Fortaleza: UTC-3 o ano todo
@@ -154,6 +157,13 @@ export function realizedFor(
       ? { won: data.won, won_value: data.won_value }
       : (data.by_owner.find((o) => o.owner_id === goal.owner_id) ?? { won: 0, won_value: 0 });
   return goal.kind === 'revenue' ? Number(source.won_value) : Number(source.won);
+}
+
+/** Entraram na etapa da meta sem data marcada, e por isso não contam. */
+export function pendingFor(goal: Pick<Goal, 'owner_id' | 'stage_id'>, data: GoalProgressData): number {
+  return (data.by_stage ?? [])
+    .filter((r) => r.stage_id === goal.stage_id && (goal.owner_id === null || r.owner_id === goal.owner_id))
+    .reduce((sum, r) => sum + Number(r.pending ?? 0), 0);
 }
 
 /**

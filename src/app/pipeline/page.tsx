@@ -210,6 +210,7 @@ export default function PipelinePage() {
                         key={lead.id}
                         lead={lead}
                         stageKind={stage.kind}
+                        needsDate={stage.needs_date}
                         ownerName={ownerName(lead.owner_id)}
                         tags={tagsByLead.get(lead.id)}
                         deals={dealsByPerson.get(lead.person_id)}

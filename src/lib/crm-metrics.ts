@@ -6,12 +6,18 @@ export interface FunnelStage {
   name: string;
   color: string;
   kind: string;
-  /** Leads criados no período que passaram por esta etapa (na de ganho, os que estão nela). */
+  /** A etapa só conta quem tem data marcada no card. */
+  needs_date: boolean;
+  /** Leads criados no período que passaram por esta etapa (na de ganho, os que estão nela) e contam. */
   reached: number;
+  /** Os que passaram mas não contam, por não ter data marcada. */
+  pending: number;
   /** Desses, quantos estão em ganho. */
   won: number;
-  /** Quantos leads entraram na etapa no período, qualquer que seja a data de criação. */
+  /** Quantos leads entraram na etapa no período e contam, qualquer que seja a data de criação. */
   entered: number;
+  /** Os que entraram mas não contam, por não ter data marcada. */
+  entered_pending: number;
   /** Quantos estão na etapa agora, e quantos deles sem valor. Só em etapas em andamento. */
   open_now: number;
   open_without_value: number;

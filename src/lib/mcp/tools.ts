@@ -12,6 +12,7 @@ import {
   monthBounds,
   monthLabel,
   openValueFor,
+  pendingFor,
   realizedFor,
   type Goal,
   type GoalProgressData,
@@ -114,7 +115,7 @@ interface Base {
 async function loadBase(db: SupabaseClient, withTags: boolean): Promise<Base> {
   const [pipelines, stages, team, dateTypes] = await Promise.all([
     db.from('pipelines').select('id, name, position, is_default').order('position'),
-    db.from('pipeline_stages').select('id, pipeline_id, slug, name, position, color, kind').order('position'),
+    db.from('pipeline_stages').select('id, pipeline_id, slug, name, position, color, kind, needs_date').order('position'),
     db.from('team_members').select('user_id, email, full_name'),
     db.from('lead_date_types').select('*').order('position'),
   ]);
@@ -537,7 +538,10 @@ export async function metasDoMes(ctx: McpContext) {
         nome: goalName(goal, stage?.name),
         de_quem: goal.owner_id ? (base.ownerName.get(goal.owner_id) ?? 'Pessoa fora da equipe') : 'Empresa',
         medida: goal.kind === 'revenue' ? 'valor em R$' : 'quantidade de leads',
-        conta: stage ? `quem entrou na etapa "${stage.name}" no mês` : 'fechamentos (etapas de ganho) no mês',
+        conta: stage
+          ? `quem entrou na etapa "${stage.name}" no mês${stage.needs_date && stage.kind === 'open' ? ' e tem data marcada' : ''}`
+          : 'fechamentos (etapas de ganho) no mês',
+        sem_data_nao_contam: pendingFor(goal, data) || null,
         meta: status.target,
         realizado: status.realized,
         percentual: status.percent,
@@ -622,7 +626,7 @@ export async function resultadosDoPeriodo(ctx: McpContext, args: ResultadosArgs)
       conversao_dos_leads_do_periodo:
         m.kpis.leads > 0 ? `${Math.round((m.kpis.cohort_won / m.kpis.leads) * 1000) / 10}%` : null,
     }),
-    funil: (m.funnel ?? []).map((f) => ({ etapa: f.name, chegaram: f.reached })),
+    funil: (m.funnel ?? []).map((f) => compact({ etapa: f.name, chegaram: f.reached, sem_data_nao_contam: f.pending || null })),
     primeira_resposta: compact({
       leads_medidos: m.response.measured,
       respondidos: m.response.answered,
