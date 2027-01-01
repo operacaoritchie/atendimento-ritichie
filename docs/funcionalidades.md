@@ -38,7 +38,10 @@ Limites conhecidos: o valor em R$ é escondido na tela, não no banco; lead sem 
 - Kanban com etapas configuráveis. O comportamento de ganho e perda vem do **tipo** da etapa, não do nome.
 - **Cartão do lead:** uma faixa lateral com a cor do estado (crítico, atenção ou nenhum) e uma única linha de alerta, escolhida por prioridade: espera crítica, ação atrasada, data marcada atrasada, janela grátis da Meta por fechar ou por abrir, espera em atenção, ação de hoje. Mostra também nome, contato, valor, responsável, etiqueta principal e tempo na etapa.
 - **Densidade compacta:** um lead por linha.
-- **Painel do lead:** barra de etapas no topo (tocar move o lead), valor, motivo, data marcada, próxima ação, etiquetas, notas, jornada e os eventos enviados à Meta.
+- **Painel do lead:** barra de etapas no topo (tocar move o lead), valor, motivo, data marcada, próxima ação, etiquetas, notas, histórico e os eventos enviados à Meta.
+- **Atendimento agora** (só no card aberto pelo Pipeline): com quem a pessoa está e desde quando (IA, robô, equipe, esperando a equipe ou ninguém), por quê, e o último contato nosso. É montado com os registros, sem IA e sem custo. Fica em destaque quando a pessoa espera alguém.
+- **Histórico completo** (fechado, em "Ver tudo", só no Pipeline; em Conversas continua a Jornada do lead): quando a IA ou o robô atendeu, quando chamou a equipe e o motivo, quando a equipe respondeu e em quanto tempo, a volta ao robô e quem devolveu, follow-ups, disparos com o nome do modelo, botões tocados, etapas e datas. Mensagens seguidas do mesmo lado viram uma linha, e o texto delas não aparece. Quem não vê o card ou o canal não vê o histórico. O motivo escrito pela IA e a devolução ao robô existem só a partir desta versão; nas chamadas antigas, o motivo vem do que aconteceu no mesmo passo. Mostra até 400 passos do robô e 600 mensagens, os mais recentes.
+- **Disparo não é resposta da equipe:** modelo enviado por fora do CRM fica registrado com o nome e não apaga a marca de quem espera a equipe. Modelo enviado pela conversa do CRM continua valendo como atendimento.
 - Mover para uma etapa de ganho ou perda pede o motivo. No ganho pede também o valor, obrigatório (0 para cortesia), e uma venda não pode ficar sem ele depois: é o que entra no faturamento. Vale na tela e no assistente. Cada coluna soma o valor dos negócios.
 - **Filtros:** busca, responsável, etiqueta, campanha, aguardando resposta, ação atrasada e janela grátis.
 - **Radar:** selo "Espera há…" (a última mensagem é do lead; aparece com 1 h e fica crítico com 24 h) e "Esfriando…" (a última é nossa; aparece com 2 dias e fica crítico com 7), com uma faixa de contadores que funciona como filtro.
@@ -187,6 +190,7 @@ Quem monta o fluxo escolhe só **Mensagem no privado**; o CRM se adapta ao momen
 - **Cada opção pode ir para um bloco diferente.** Quem escreve outra coisa segue por "Outra resposta".
 - Além do toque, vale escrever o número da posição, o nome ou parte do nome da opção.
 - **Link para o WhatsApp:** uma opção com link `https://wa.me/<número>?text=<frase>` leva a pessoa do Instagram ao número oficial com a frase pronta. Um fluxo do WhatsApp que começa por essa frase continua a conversa.
+- **Botão de um fluxo que saiu do ar:** quem toca é atendido pelo fluxo no ar que o substituiu na mesma conta (o que começa com as mesmas palavras ou o mesmo anúncio). Sem substituto, ou se a pessoa já tem data marcada ou já comprou, a equipe é avisada com o nome do botão. Com a equipe na conversa, o robô continua quieto.
 
 ### Respostas no card
 

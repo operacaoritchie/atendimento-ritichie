@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api-client';
 import { canSend, seesAllLeads } from '@/lib/crm-access';
+import type { LeadHistory } from '@/lib/lead-history';
 import type { MetricsData } from '@/lib/crm-metrics';
 import type {
   Lead,
@@ -50,6 +51,7 @@ export const crmKeys = {
   goalProgress: (from: string, to: string) => ['crm', 'goal-progress', from, to] as const,
   notes: (leadId: string) => ['crm', 'notes', leadId] as const,
   events: (leadId: string) => ['crm', 'events', leadId] as const,
+  history: (leadId: string) => ['crm', 'history', leadId] as const,
 };
 
 function fail(error: { message: string } | null): asserts error is null {
@@ -369,6 +371,20 @@ export function useLeadEvents(leadId: string) {
         ...e,
         value: e.value === null || e.value === undefined ? null : Number(e.value),
       }));
+    },
+  });
+}
+
+/** O que aconteceu nas conversas do card e com quem ele está agora. Só no Pipeline. */
+export function useLeadHistory(leadId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: crmKeys.history(leadId),
+    enabled,
+    refetchInterval: 60_000,
+    queryFn: async (): Promise<LeadHistory> => {
+      const { data, error } = await createClient().rpc('lead_history', { p_lead: leadId });
+      fail(error);
+      return (data as LeadHistory | null) ?? { paused: false, optedOut: false, session: null, items: [] };
     },
   });
 }

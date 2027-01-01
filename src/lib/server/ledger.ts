@@ -13,6 +13,7 @@ export async function recordSent(
     accountId: string | null;
     conversationId: string;
     kind: LedgerKind;
+    template?: string | null;
   },
 ): Promise<void> {
   const at = new Date().toISOString();
@@ -26,6 +27,7 @@ export async function recordSent(
       occurred_at: at,
       source: 'crm',
       sent_via: 'api',
+      template: msg.template ?? null,
     };
     await supabase.from('message_ledger').upsert(row, { onConflict: 'message_id', ignoreDuplicates: true });
 

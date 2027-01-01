@@ -3,12 +3,12 @@ import { withCountry } from '@/lib/phone';
 import { agentHere, doorNow, onlyExactWord } from '@/lib/flows/agent-at';
 import { ARRIVED, ASK, ASKING, CAME, COMMENTED, newCode, readCode, saidYes, withoutCode } from '@/lib/flows/bridge';
 import { plain } from '@/lib/flows/fields';
-import { entryStart, findEntry, manualEntry, nextNode, startsByWord } from '@/lib/flows/match';
+import { entryStart, findEntry, manualEntry, nextNode, readPayload, replacementOf, startsByWord } from '@/lib/flows/match';
 import { isUrgent, wantsPerson } from '@/lib/agent/rules';
 import { AGENT_MEDIA_REPLY, AUDIO_REPLY, BACK_WORDS, forChannel, LIST_BUTTON, MEDIA_BURST_MS, MEDIA_REPLY, STOP_REPLY, STOP_WORDS } from '@/lib/flows/message';
 import { afterNight } from '@/lib/flows/night';
 import { answerDeadline, FlowBusy, isQueued, needsText, optionTitle, PersonLeft, renewAgent, replyEvent, resumeFrom, runFlow, type FlowDeps, type FlowRunResult, type OutMessage } from '@/lib/flows/run';
-import { durationMs, TIMEOUT, type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowPerson } from '@/lib/flows/types';
+import { durationMs, TIMEOUT, type FlowEvent, type FlowGraph, type FlowInbound, type FlowNode, type FlowNodeData, type FlowPerson } from '@/lib/flows/types';
 import type { AgentLine } from '@/lib/agent/types';
 import { supportsTyping } from '@/lib/capabilities';
 import { teamCallPayload } from '@/lib/push';
@@ -363,6 +363,30 @@ async function callBegin(db: SupabaseClient, token: string, event: FlowInbound):
   }
 }
 
+/**
+ * Tocou em um botão de um fluxo que saiu do ar. Responde o fluxo que ficou no lugar dele; sem nenhum, ou se a pessoa
+ * já tem data marcada, a equipe é avisada. Antes, ela não recebia nada.
+ */
+async function oldButton(
+  db: SupabaseClient, token: string,
+  { person, event, old, base, flows }: { person: FlowPerson; event: FlowInbound; old: NonNullable<ReturnType<typeof readPayload>>; base: Record<string, string>; flows: FlowGraph[] },
+): Promise<{ title: string; outcome: Outcome | null; events: FlowEvent[] }> {
+  const { data, error } = await db.rpc('flow_old_button', { p_token: token, p_person: person.id, p_flow: old.flowId, p_node: old.nodeId, p_option: old.optionId });
+  if (error) console.error('flows: botão antigo', error.message);
+  const was = (data ?? {}) as { starts?: FlowNodeData[]; title?: string | null; booked?: boolean };
+  const title = was.title || event.text;
+  const at = { flowId: old.flowId, nodeId: old.nodeId };
+  const tap: FlowEvent = { ...at, kind: 'choice', detail: title };
+  const next = was.booked ? null : replacementOf(flows, was.starts ?? [], event.accountId);
+  const start = next && entryStart(next);
+  if (!next || !start) {
+    return { title, outcome: null, events: [tap, { ...at, kind: 'handoff', detail: was.booked ? 'Já tem data marcada e tocou em um botão antigo' : 'Tocou em um botão de um fluxo que saiu do ar' }] };
+  }
+  const outcome = await runAll(db, token, { flow: next.flow, person, vars: { ...base, mensagem: title }, start, started: true, said: title, event }, flows);
+  outcome.events.unshift(tap);
+  return { title, outcome, events: outcome.events };
+}
+
 /** Uma mensagem ou um comentário que chegou. Devolve o que fez, para o registro. */
 export async function handleInbound(db: SupabaseClient, token: string, event: FlowInbound): Promise<string> {
   const arrivedAt = Date.now();
@@ -447,8 +471,10 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
     };
     const entry = findEntry(flows, event, first);
     const tapped = entry?.handle !== undefined;
+    /** Botão de um fluxo que saiu do ar, ou de um bloco que não existe mais: o código dele não leva a lugar nenhum. */
+    const old = !entry && event.kind === 'message' ? readPayload(event.payload) : null;
     // Sem código e fora de qualquer fluxo: pode ser alguém que apagou o código e deixou este telefone no Instagram.
-    if (onWhatsapp && !session && !tapped && (!entry || !startsByWord(entry)) && flows.some((f) => f.nodes.some((n) => n.type === 'whatsapp'))) {
+    if (onWhatsapp && !session && !tapped && !old && (!entry || !startsByWord(entry)) && flows.some((f) => f.nodes.some((n) => n.type === 'whatsapp'))) {
       const { data, error } = await db.rpc('flow_bridge_find', { p_token: token, p_person: person.id });
       if (error) console.error('flows: chegada pelo telefone', error.message);
       const found = data as { id: string; nodeId: string; flow: FlowGraph } | null;
@@ -548,7 +574,9 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
         return (did = isQueued(o.last!) ? 'queued' : 'resumed');
       }
       // Parada em um botão ou em uma espera, a pessoa escreveu a palavra de um fluxo: começa esse fluxo.
-      if (!entry || !startsByWord(entry)) {
+      // Presa em um fluxo que saiu do ar, ela também sai dele ao tocar em um botão antigo.
+      const stuck = !!old && !flows.some((f) => f.id === session.flow.id);
+      if (!stuck && (!entry || !startsByWord(entry))) {
         // Escreveu no Instagram enquanto é esperada no WhatsApp: a equipe vê, e o fluxo continua esperando.
         if (event.text.trim() && session.flow.nodes.find((n) => n.id === session.nodeId)?.type === 'whatsapp') {
           result = { events: [{ flowId: session.flow.id, nodeId: session.nodeId, kind: 'handoff', detail: 'Escreveu no Instagram antes de chegar no WhatsApp.' }] };
@@ -559,6 +587,13 @@ async function respond(db: SupabaseClient, token: string, event: FlowInbound, be
         if (session.waiting === 'reply' && event.text.trim()) result = { events: [replyEvent(session.flow, session.nodeId, event.text, null)] };
         return (did = 'still_waiting');
       }
+    }
+    if (old) {
+      const o = await oldButton(db, token, { person, event, old, base, flows });
+      tellTeam = !o.outcome;
+      if (o.title) text = o.title;
+      result = o.outcome ? outcomeRow(o.outcome, null) : { events: o.events };
+      return (did = o.outcome ? (isQueued(o.outcome.last!) ? 'queued' : 'old_button') : 'old_button_team');
     }
     if (!entry) return did;
     const start = entryStart(entry);

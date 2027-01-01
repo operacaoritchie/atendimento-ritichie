@@ -88,6 +88,9 @@ export async function POST() {
               .upsert(rows, { onConflict: 'message_id', ignoreDuplicates: true });
             if (error) return;
             recorded += rows.length;
+            // Modelo que já estava no registro sem nome (o CRM grava na hora do envio): só completa.
+            const templates = rows.flatMap((r) => (r.template ? [{ message_id: r.message_id, template: r.template }] : []));
+            if (templates.length) await supabase.rpc('ledger_mark_templates', { p_rows: templates });
           }
           // Usa o horário do início da leitura: o que chegar durante ela será relido depois.
           await supabase.from('leads').update({ ledger_synced_at: startedAt.toISOString() }).eq('id', lead.id);

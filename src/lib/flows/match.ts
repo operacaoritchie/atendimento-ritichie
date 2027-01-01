@@ -92,6 +92,28 @@ export function manualEntry(flow: FlowGraph, accountId: string, ad?: FlowInbound
   return byAd || starts.find((n) => n.data.trigger !== 'ad') || starts[0] || null;
 }
 
+/**
+ * O fluxo que ficou no lugar de um que saiu do ar: o que começa com as mesmas palavras ou com os mesmos anúncios.
+ * `starts`: como o antigo começava. Sem coincidência, `null`: não se adivinha qual fluxo responde.
+ */
+export function replacementOf(flows: FlowGraph[], starts: FlowNodeData[], accountId: string): FlowEntry | null {
+  const here = (d: FlowNodeData) => !d.accountId || d.accountId === accountId;
+  const words = (d: FlowNodeData) => (usesWords(d.trigger ?? 'keyword') ? (d.keywords ?? []) : []);
+  const same = (now: FlowNodeData, old: FlowNodeData): boolean => {
+    if (now.trigger === 'ad') {
+      if (old.trigger !== 'ad') return false;
+      if (!choosesAds(now) || !choosesAds(old)) return choosesAds(now) === choosesAds(old);
+      return adHit(now, { ids: (old.adList ?? []).map((a) => a.id), names: old.ads ?? [] });
+    }
+    return words(old).some((k) => keywordHit(now, k.value) && !isExcluded(now, k.value)) || words(now).some((k) => keywordHit(old, k.value));
+  };
+  for (const flow of flows) {
+    const node = flow.nodes.find((n) => n.type === 'trigger' && ['keyword', 'ad'].includes(n.data.trigger ?? 'keyword') && here(n.data) && starts.some((old) => here(old) && same(n.data, old)));
+    if (node) return { flow, nodeId: node.id };
+  }
+  return null;
+}
+
 /** Começou por escolha da pessoa: escreveu a palavra ou tocou no anúncio (e não por "primeira" ou "qualquer mensagem"). */
 export const startsByWord = (e: FlowEntry): boolean => {
   const node = e.flow.nodes.find((n) => n.id === e.nodeId);

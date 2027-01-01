@@ -278,6 +278,13 @@ function parts(platform: FlowPerson['platform'], m: OutMessage): OutMessage[] {
   return split ? [media, rest] : [m];
 }
 
+const EXIT_WHY: Record<AgentExit, string> = {
+  reservar: 'Quer reservar',
+  proxima: 'Quer a próxima edição',
+  urgencia: 'Urgência',
+  equipe: 'A IA precisou da equipe',
+};
+
 export async function runFlow(input: {
   flow: FlowGraph;
   person: FlowPerson;
@@ -299,6 +306,8 @@ export async function runFlow(input: {
     deps.onEvent?.(event);
   };
   const all = () => varsOf(person, out.fields, out.vars);
+  /** Por que o agente saiu da conversa: vai junto quando a equipe é chamada, para o histórico do card. */
+  let why: string | undefined;
   if (input.started) log('started');
 
   const inWindow = () => !!person.lastInboundAt && deps.now() - Date.parse(person.lastInboundAt) < WINDOW_MS;
@@ -574,7 +583,9 @@ export async function runFlow(input: {
           let reply: AgentReply | null = null;
           // Urgência e pedido de pessoa não dependem da IA.
           if (isUrgent(said)) exit = 'urgencia';
-          else if (wantsPerson(said) || memo.replies >= (d.maxReplies || MAX_REPLIES_DEFAULT) || (stage && !d.stages!.includes(stage))) exit = 'equipe';
+          else if (wantsPerson(said)) [exit, why] = ['equipe', 'Pediu para falar com uma pessoa'];
+          else if (memo.replies >= (d.maxReplies || MAX_REPLIES_DEFAULT)) [exit, why] = ['equipe', 'A IA chegou ao limite de respostas desta conversa'];
+          else if (stage && !d.stages!.includes(stage)) [exit, why] = ['equipe', 'O card está em uma etapa que a IA não atende'];
           else if (!mute) {
             try {
               if (!deps.agent) throw new Error('Neste ensaio a IA não responde. Para ver as respostas dela, use o botão Testar da tela.');
@@ -589,7 +600,7 @@ export async function runFlow(input: {
                 return out;
               }
               log('failed', n.id, err instanceof Error ? err.message : String(err));
-              exit = 'equipe';
+              [exit, why] = ['equipe', 'A IA não conseguiu responder'];
             }
           }
           if (reply) {
@@ -602,7 +613,7 @@ export async function runFlow(input: {
             }
             if (exit === 'reservar' && !(memo.notes.day && memo.notes.time)) {
               log('failed', n.id, 'O agente quis pedir a reserva sem dia ou horário.');
-              exit = 'equipe';
+              [exit, why] = ['equipe', 'Quer reservar, mas faltou o dia ou o horário'];
             }
             if (!hadDay && memo.notes.day && d.interestStageId && (!exit || exit === 'equipe')) await lead(n, { stageId: d.interestStageId, moveExisting: true });
             // O horário dito depois do dia também vai para o card, sem mudar quem já está nele de etapa.
@@ -625,11 +636,12 @@ export async function runFlow(input: {
             out.wait = { nodeId: n.id, waiting: 'reply', wakeAt: ms ? remindAt(ms) : null };
             return out;
           }
+          why ??= EXIT_WHY[exit];
           handle = optionHandle(exit);
           // Saída sem ligação: ninguém fica sem resposta, a equipe assume.
           if (!nextNode(flow, n.id, handle)) {
             out.handoff = true;
-            log('handoff', n.id);
+            log('handoff', n.id, why);
             return out;
           }
           break;
@@ -640,7 +652,7 @@ export async function runFlow(input: {
         case 'handoff':
           if (d.keepButtons) out.callTeam = true;
           else out.handoff = true;
-          log('handoff', n.id);
+          log('handoff', n.id, why);
           return out;
         case 'optOut':
           out.optedOut = true;

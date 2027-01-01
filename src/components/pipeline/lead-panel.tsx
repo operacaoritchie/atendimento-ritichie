@@ -14,6 +14,7 @@ import {
   StageOwnerFields,
 } from '@/components/pipeline/lead-sections';
 import { LeadAvatar } from '@/components/pipeline/lead-avatar';
+import { AttendanceSection } from '@/components/pipeline/lead-attendance';
 import { ReadingSection } from '@/components/pipeline/lead-reading';
 import { PhoneSection } from '@/components/pipeline/phone-section';
 import { PersonSection } from '@/components/pipeline/person-section';
@@ -41,7 +42,7 @@ export function LeadPanel({
   stages,
   onClose,
   hideConversationLink,
-  showReading,
+  fromPipeline,
 }: {
   lead: Lead | null;
   stages: PipelineStage[];
@@ -49,7 +50,7 @@ export function LeadPanel({
   /** Quando o painel já abre dentro da conversa, o atalho "Abrir conversa" não faz sentido. */
   hideConversationLink?: boolean;
   /** Leitura da IA: só quando o painel abre pelo Pipeline. */
-  showReading?: boolean;
+  fromPipeline?: boolean;
 }) {
   return (
     <Dialog open={lead !== null} onOpenChange={(open) => !open && onClose()}>
@@ -60,7 +61,7 @@ export function LeadPanel({
             lead={lead}
             stages={stages}
             hideConversationLink={hideConversationLink}
-            showReading={showReading}
+            fromPipeline={fromPipeline}
           />
         )}
       </DialogContent>
@@ -80,13 +81,13 @@ function PanelBody({
   lead,
   stages,
   hideConversationLink,
-  showReading,
+  fromPipeline,
   onOpenLead,
 }: {
   lead: Lead;
   stages: PipelineStage[];
   hideConversationLink?: boolean;
-  showReading?: boolean;
+  fromPipeline?: boolean;
   onOpenLead: (id: string) => void;
 }) {
   const { requestMove, dialog } = useStageMove(stages);
@@ -117,7 +118,8 @@ function PanelBody({
           />
         )}
         <StageOwnerFields lead={lead} stages={stages} onMoveStage={requestMove} />
-        {showReading && <ReadingSection reading={lead.ai_reading} />}
+        {fromPipeline && stage?.kind === 'open' && <AttendanceSection lead={lead} />}
+        {fromPipeline && <ReadingSection reading={lead.ai_reading} />}
         <PhoneSection lead={lead} conversations={conversations} />
         <PersonSection lead={lead} stages={stages} onOpenLead={onOpenLead} />
 
@@ -151,7 +153,7 @@ function PanelBody({
         <OriginSection lead={lead} />
         <MetaSection lead={lead} />
         <NotesSection lead={lead} />
-        <HistorySection lead={lead} stages={stages} />
+        <HistorySection lead={lead} stages={stages} full={fromPipeline} />
       </div>
       {dialog}
     </>

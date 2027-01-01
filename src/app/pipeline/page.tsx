@@ -237,7 +237,7 @@ export default function PipelinePage() {
             })}
       </div>
 
-      <LeadPanel lead={openLead} stages={allStages.data ?? []} onClose={() => setOpenId(null)} showReading />
+      <LeadPanel lead={openLead} stages={allStages.data ?? []} onClose={() => setOpenId(null)} fromPipeline />
       {stageDialog}
       <MobileTabBar />
     </div>

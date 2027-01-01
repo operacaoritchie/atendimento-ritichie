@@ -3,6 +3,7 @@ import {
   friendlyUsageError,
   kindOfSendBody,
   ledgerRowsFromMessages,
+  templateOfSendBody,
   overage,
   perLeadAverage,
   projectMonth,
@@ -100,6 +101,15 @@ describe('kindOfSendBody', () => {
   });
 });
 
+describe('templateOfSendBody', () => {
+  it('reads the template name the CRM is sending', () => {
+    expect(templateOfSendBody({ template: { type: 'generic', elements: [{ name: 'modelo_exemplo', language: 'pt_BR' }] } })).toBe('modelo_exemplo');
+    expect(templateOfSendBody({ template: { elements: [] } })).toBeNull();
+    expect(templateOfSendBody({ message: 'oi' })).toBeNull();
+    expect(templateOfSendBody(null)).toBeNull();
+  });
+});
+
 describe('ledgerRowsFromMessages', () => {
   const since = new Date('2026-12-01T00:00:00Z');
   const base = { accountId: 'acc', direction: 'outgoing', createdAt: '2026-12-10T10:00:00Z' };
@@ -129,6 +139,20 @@ describe('ledgerRowsFromMessages', () => {
     );
     expect(row.kind).toBe('media');
     expect(row.sent_via).toBe('api');
+  });
+
+  it('a template sent from outside is a broadcast: keeps only its name', () => {
+    const rows = ledgerRowsFromMessages(
+      [
+        { ...base, id: 'w1', sentVia: 'human', metadata: { templateName: ' modelo_exemplo ', body: 'segredo' } },
+        { ...base, id: 'w2', sentVia: 'human', metadata: {} },
+        { ...base, id: 'w3', direction: 'incoming', metadata: { templateName: 'modelo_exemplo' } },
+      ],
+      'conv1',
+      since,
+    );
+    expect(rows.map((r) => [r.kind, r.template])).toEqual([['template', 'modelo_exemplo'], ['text', null], ['text', null]]);
+    expect(JSON.stringify(rows)).not.toContain('segredo');
   });
 
   it('never stores the text of the message', () => {

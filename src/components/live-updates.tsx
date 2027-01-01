@@ -136,6 +136,7 @@ export function LiveUpdates() {
         void queryClient.invalidateQueries({ queryKey: crmKeys.stages });
         void queryClient.invalidateQueries({ queryKey: crmKeys.pipelines });
         void queryClient.invalidateQueries({ queryKey: ['crm', 'events'] });
+        void queryClient.invalidateQueries({ queryKey: ['crm', 'history'] });
         void queryClient.invalidateQueries({ queryKey: ['crm', 'notes'] });
         void queryClient.invalidateQueries({ queryKey: crmKeys.tags });
         void queryClient.invalidateQueries({ queryKey: crmKeys.leadTags });

@@ -79,8 +79,8 @@ describe('no card do Pipeline', () => {
   });
   it('só o Pipeline pede a leitura; Conversas e Contatos não', () => {
     const src = (p: string) => readFileSync(p, 'utf8');
-    expect(src('src/app/pipeline/page.tsx')).toContain('showReading');
-    for (const p of ['src/components/thread/lead-side-panel.tsx', 'src/app/contatos/page.tsx', 'src/app/page.tsx']) expect(src(p)).not.toMatch(/showReading|ai_reading|lead-reading/);
+    expect(src('src/app/pipeline/page.tsx')).toContain('fromPipeline');
+    for (const p of ['src/components/thread/lead-side-panel.tsx', 'src/app/contatos/page.tsx', 'src/app/page.tsx']) expect(src(p)).not.toMatch(/fromPipeline|ai_reading|lead-reading|lead-attendance|lead-history/);
   });
 });
 

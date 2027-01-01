@@ -104,6 +104,21 @@ describe('a conversa', () => {
     expect(m.askAgent).not.toHaveBeenCalled();
     expect(m.pushToTeam).toHaveBeenCalled();
   });
+  it.each([
+    ['estou com falta de ar', null, 'Urgência'],
+    ['quero falar com atendente', null, 'Pediu para falar com uma pessoa'],
+    ['e o convênio?', 'equipe', 'A IA precisou da equipe'],
+  ])('“%s”: o motivo de chamar a equipe fica guardado', async (text, exit, why) => {
+    m.askAgent.mockResolvedValue(reply([], exit));
+    const x = db({ session: session('ia') });
+    await handleInbound(x.db, 'tk', event(text));
+    expect(x.result().events.find((ev) => ev.kind === 'handoff')?.detail).toBe(why);
+  });
+  it('falha da IA também diz o motivo', async () => {
+    const why = async (x: ReturnType<typeof db>) => (await handleInbound(x.db, 'tk', event('quanto custa?')), x.result().events.find((ev) => ev.kind === 'handoff')?.detail);
+    m.askAgent.mockRejectedValue(new Error('sem crédito'));
+    expect(await why(db({ session: session('ia') }))).toBe('A IA não conseguiu responder');
+  });
   it('PARAR vale no meio da conversa', async () => {
     const x = db({ session: session('ia') });
     expect(await handleInbound(x.db, 'tk', event('PARAR'))).toBe('opted_out');

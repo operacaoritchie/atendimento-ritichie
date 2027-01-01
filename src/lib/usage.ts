@@ -102,6 +102,8 @@ export interface LedgerRow {
   occurred_at: string;
   source: 'crm' | 'sync';
   sent_via: string | null;
+  /** Nome do modelo do WhatsApp, quando a mensagem foi um disparo. */
+  template?: string | null;
 }
 
 /** Tipo do envio feito pelo CRM, olhando o corpo que vai para a Zernio. */
@@ -115,6 +117,14 @@ export function kindOfSendBody(body: unknown): LedgerKind {
   return 'text';
 }
 
+const nameOf = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null);
+
+/** Nome do modelo que o CRM está enviando, no corpo que vai para a Zernio. */
+export function templateOfSendBody(body: unknown): string | null {
+  const t = (body as { template?: { elements?: { name?: unknown }[] } } | null)?.template;
+  return nameOf(t?.elements?.[0]?.name);
+}
+
 interface SyncMessage {
   id?: string;
   accountId?: string;
@@ -123,6 +133,7 @@ interface SyncMessage {
   attachments?: unknown[];
   deliveryStatus?: string;
   sentVia?: string;
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -140,15 +151,17 @@ export function ledgerRowsFromMessages(
     if (m.deliveryStatus === 'failed') continue;
     const at = m.createdAt ? new Date(m.createdAt) : null;
     if (!at || Number.isNaN(at.getTime()) || at < since) continue;
+    const template = m.direction === 'outgoing' ? nameOf(m.metadata?.templateName) : null;
     rows.push({
       message_id: m.id,
       account_id: m.accountId ?? null,
       conversation_id: conversationId,
       direction: m.direction,
-      kind: m.attachments && m.attachments.length > 0 ? 'media' : 'text',
+      kind: template ? 'template' : m.attachments && m.attachments.length > 0 ? 'media' : 'text',
       occurred_at: at.toISOString(),
       source: 'sync',
       sent_via: m.direction === 'outgoing' ? (m.sentVia ?? null) : null,
+      template,
     });
   }
   return rows;

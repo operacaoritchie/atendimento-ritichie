@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, ChevronDown, ExternalLink, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { buildHistory } from '@/lib/lead-history';
 import { buildJourney, type JourneyTone } from '@/lib/lead-journey';
 import { dateFieldLabel, resolveDateType } from '@/lib/date-types';
 import { useLeadMetaEvents, type LeadMetaEvent } from '@/hooks/useMeta';
@@ -16,6 +17,7 @@ import {
   useDateTypes,
   useDeleteNote,
   useLeadEvents,
+  useLeadHistory,
   useLeadNotes,
   useMe,
   usePipelines,
@@ -519,25 +521,29 @@ export function NotesSection({ lead }: { lead: Lead }) {
   );
 }
 
-export function HistorySection({ lead, stages }: { lead: Lead; stages: PipelineStage[] }) {
+/** O nome de quem fez, como o card mostra. */
+export function useWho(): (userId: string | null) => string {
   const { data: team = [] } = useTeam();
-  const events = useLeadEvents(lead.id);
-  const dateTypes = useDateTypes();
-  const items = useMemo(
-    () =>
-      buildJourney(
-        lead,
-        events.data ?? [],
-        stages,
-        (id) => {
-          const m = team.find((x) => x.user_id === id);
-          return m ? memberName(m) : 'Equipe';
-        },
-        new Date(),
-        resolveDateType(lead, dateTypes.data ?? []),
-      ),
-    [lead, events.data, stages, team, dateTypes.data],
+  return useCallback(
+    (id) => {
+      const m = team.find((x) => x.user_id === id);
+      return m ? memberName(m) : 'Equipe';
+    },
+    [team],
   );
+}
+
+/** A história do lead. `full` (só no Pipeline): com tudo o que aconteceu nas conversas, do mais novo ao mais antigo. */
+export function HistorySection({ lead, stages, full = false }: { lead: Lead; stages: PipelineStage[]; full?: boolean }) {
+  const who = useWho();
+  const events = useLeadEvents(lead.id);
+  const history = useLeadHistory(lead.id, full);
+  const dateTypes = useDateTypes();
+  const items = useMemo(() => {
+    const dateType = resolveDateType(lead, dateTypes.data ?? []);
+    if (full && history.data) return buildHistory(lead, events.data ?? [], history.data, stages, who, new Date(), dateType).reverse();
+    return buildJourney(lead, events.data ?? [], stages, who, new Date(), dateType);
+  }, [lead, events.data, history.data, full, stages, who, dateTypes.data]);
   const dot: Record<JourneyTone, string> = {
     neutral: 'bg-muted-foreground/50',
     good: 'bg-green-500',
@@ -546,7 +552,14 @@ export function HistorySection({ lead, stages }: { lead: Lead; stages: PipelineS
   };
 
   return (
-    <Section title="Jornada do lead" collapsible summary={plural(items.length, 'evento', 'eventos')}>
+    <Section
+      title={full ? 'Histórico completo' : 'Jornada do lead'}
+      collapsible
+      summary={full ? `Ver tudo · ${plural(items.length, 'ação', 'ações')}` : plural(items.length, 'evento', 'eventos')}
+    >
+      {full && history.isError && (
+        <p className="text-xs text-muted-foreground">Não foi possível ler as conversas agora. Abaixo, só as mudanças do card.</p>
+      )}
       <ol className="relative space-y-3 border-l border-[var(--chat-border)] pl-4 text-sm">
         {items.map((it) => (
           <li key={it.id} className="relative">

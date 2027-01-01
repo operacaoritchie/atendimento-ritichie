@@ -10,7 +10,7 @@ import {
   zernioFetch,
 } from '@/lib/server/zernio';
 import { createClient } from '@/lib/supabase/server';
-import { friendlyUsageError, kindOfSendBody, type LedgerKind } from '@/lib/usage';
+import { friendlyUsageError, kindOfSendBody, templateOfSendBody, type LedgerKind } from '@/lib/usage';
 
 type Ctx = { params: Promise<{ conversationId: string }> };
 
@@ -44,6 +44,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
   let upstream: Response;
   let kind: LedgerKind = 'text';
+  let template: string | null = null;
   let accountId: string | null = null;
 
   const contentType = req.headers.get('content-type') ?? '';
@@ -63,6 +64,7 @@ export async function POST(req: Request, ctx: Ctx) {
       );
     }
     kind = kindOfSendBody(body);
+    template = templateOfSendBody(body);
     const id = (body as { accountId?: unknown } | null)?.accountId;
     accountId = typeof id === 'string' ? id : null;
     upstream = await zernioFetch(path, {
@@ -95,6 +97,7 @@ export async function POST(req: Request, ctx: Ctx) {
       accountId,
       conversationId,
       kind,
+      template,
     });
   }
 

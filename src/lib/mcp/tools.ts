@@ -439,7 +439,9 @@ export async function verLead(ctx: McpContext, args: { id: string }) {
               ? 'Próxima ação definida'
               : e.kind === 'next_action_done'
                 ? 'Próxima ação concluída'
-                : e.kind,
+                : e.kind === 'robot_back'
+                  ? 'Conversa devolvida ao robô'
+                  : e.kind,
         motivo: e.reason,
         quem: person(e.user_id),
       }),
