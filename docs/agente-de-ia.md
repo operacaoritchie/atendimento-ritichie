@@ -130,13 +130,17 @@ Com a chave **Leitura no card** ligada, a IA marca três coisas na mesma respost
 |---|---|
 | Intenção | Quer agendar, Comparando, Tirando dúvidas, Próxima edição, Sem interesse |
 | O que está pesando | Preço, Dor ou segurança, Resultado artificial, Confiança em quem atende, Data, horário ou distância, Precisa falar com alguém, Nada |
-| Sentimento | Animação, Confusão, Insegurança, Incômodo (algo no rosto a incomoda; só citar a área é Neutro), Irritação, Neutro |
+| Sentimento | Animação, Confusão, Insegurança, Incômodo, Irritação, Neutro |
 
 - **Onde aparece:** só no Pipeline. No card, até duas marcas, primeiro o que pede atenção (`marksOf`). No lead aberto, as três, com a hora. Não aparece em Conversas nem em Contatos. Vê quem já vê o lead.
 - **Só opções fechadas, nunca texto livre**, para dado de saúde não parar no card. A coluna `leads.ai_reading` recusa qualquer outra coisa. Opção fora da lista é ignorada, e a resposta para a pessoa sai do mesmo jeito.
+- **Incômodo** é quando a pessoa diz que algo no próprio rosto a incomoda, que não gosta ou que piorou. Só citar a área ("nariz") é Neutro. Se ela também mostrar irritação, receio ou confusão, vale esse outro. Não avisa no celular.
+- **Neutro e Nada não aparecem no card fechado**, só no lead aberto. Sem sinal claro, a IA não adivinha: quem escreve pouco fica em Neutro.
+- **Não entram de propósito:** gravidez, doença, remédio e tristeza.
+- **Criar ou tirar uma opção** mexe em três lugares: `reading.ts` (lista), `prompt.ts` (quando usar) e a trava da coluna, em uma migration nova. Publique o banco antes do código, senão a leitura nova é recusada. O teste confere se as listas são iguais.
 - **É palpite:** nada muda de etapa, de dono ou de situação por causa dela. A pessoa não fica sabendo.
 - **Irritação** avisa a equipe no celular quando aparece, uma vez. Se passar e voltar, avisa de novo. Se a conversa já está indo para a equipe, sai só o aviso de sempre. O robô continua até alguém assumir.
-- Vale a última leitura. Quando a equipe assume, ela fica no card, com a hora. Urgência e pedido de pessoa detectados antes da IA não geram leitura, nem a retomada.
+- Vale a última leitura. O card só muda quando a pessoa conversa de novo com a IA: opção nova não refaz leitura antiga. Quando a equipe assume, ela fica no card, com a hora. Urgência e pedido de pessoa detectados antes da IA não geram leitura, nem a retomada.
 - **Desligada**, o texto e o formato pedidos à IA são os mesmos de antes. O que já foi marcado fica no card.
 - No botão **Testar** a leitura aparece sempre, em uma linha antes da resposta, e nada é gravado.
 
@@ -296,12 +300,13 @@ Os testes usam **respostas simuladas** da IA. O jeito de ela escrever só se vê
 | 11 | Limpeza diária da memória das conversas encerradas |
 | 12 | Instagram e chegada pelo botão, cada um com a sua chave, desligada de início |
 | 13 | Leitura da IA no card: intenção, o que está pesando e sentimento, com chave desligada de início |
+| 14 | Sentimento **Incômodo** na leitura do card |
 
 ## Limites conhecidos
 
 - **Áudio** depende de crédito de IA na Vercel. Sem crédito, ele pede para a pessoa escrever; na segunda vez, chama a equipe.
 - Não lê vídeo.
-- **Leitura no card:** testada só com respostas simuladas. Antes de ligar, confira no botão Testar se ela marca certo.
+- **Leitura no card:** em uso nas conversas de verdade desde 31/12/2026. Nas 7 primeiras, 6 vieram com sentimento Neutro, e foi daí que saiu o **Incômodo**. Ele foi testado com 20 frases inventadas, fora do agente do CRM; ainda falta conferir as primeiras leituras em conversa real.
 - **Chegada pelo botão:** a primeira conversa de verdade, em 31/12/2026, passou do Instagram para o WhatsApp pelo código e teve resposta da IA. O caminho até a reserva ainda não foi visto de ponta a ponta.
 - **IA dentro do Instagram:** testada só com respostas simuladas. Inclui foto e áudio mandados no Direct.
 - Quem recebe o botão e não vai ao WhatsApp só vira card se o fluxo tiver um bloco **Lead no Zerncrm** antes da passagem ou na saída **Não chegou**.

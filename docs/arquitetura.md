@@ -64,7 +64,7 @@ Tudo está em `supabase/migrations/`, em 53 arquivos, para rodar em ordem.
 | `team_members`, `team_invites` | Equipe, aprovação, papel, permissões e canais |
 | `pipeline_stages` | Etapas do funil, tipo (andamento, ganho, perda) e evento da Meta por caminho |
 | `leads` | Um **negócio**: a pessoa em um funil. `person_id` diz de quem é (linhas com o mesmo valor são da mesma pessoa). Guarda etapa, responsável, valor, motivo, data marcada, próxima ação, origem, campos de mensagem e `ai_reading`, a leitura do Agente de IA |
-| `lead_notes`, `lead_events` | Notas e histórico de mudanças |
+| `lead_notes`, `lead_events` | Notas e histórico de mudanças, com a volta ao robô e quem devolveu (`robot_back`) |
 | `tags`, `lead_tags` | Etiquetas |
 | `lead_date_types` | Tipos da data marcada |
 | `lead_automations` | Regras por origem |
@@ -79,13 +79,19 @@ Tudo está em `supabase/migrations/`, em 53 arquivos, para rodar em ordem.
 | `whatsapp_template_drafts` | Rascunhos de modelo do WhatsApp, até irem para a Meta. Só administrador |
 | `crm_goals` | Metas do mês |
 | `lead_blocklist` | Telefones de leads excluídos, que não voltam a virar lead (chave: DDD + últimos 8 dígitos). Leem os aprovados; só o administrador grava e apaga |
-| `message_ledger`, `usage_settings`, `usage_adjustments` | Consumo de mensagens (só metadados) |
+| `message_ledger`, `usage_settings`, `usage_adjustments` | Consumo de mensagens (só metadados). `template` guarda o nome do modelo enviado |
 | `meta_settings`, `meta_events` | Configuração e fila dos eventos de conversão |
 | `push_subscriptions` | Aparelhos com notificação ligada |
 | `mcp_settings` | Chaves do assistente (MCP), em uma linha só: ligado, pode alterar dados, pode enviar e publicar. Leem os aprovados; só o administrador altera |
 | `brand_settings` | Título e frase da tela de login, em uma linha só. É a única tabela de leitura pública (a tela de login é vista antes de entrar; são só dois textos curtos). Só o administrador atualiza |
 
 Funções principais: `crm_metrics` (todos os números do Dashboard em um JSON), `crm_goal_progress` (realizado das metas), `usage_month` (consumo), `meta_overview` (saúde da Meta), `team_create_member` e `team_set_password` (só administrador), `automation_apply_existing`, `create_stage` e `reorder_stages`, e as três `push_webhook_*` usadas pelo webhook.
+
+**Histórico e atendimento no card** (telas em [`funcionalidades.md`](funcionalidades.md)):
+
+- `lead_history` junta o que já está registrado (mensagens, fluxos, IA, etapas e datas), sem texto de mensagem. Só para quem está logado e vê o lead. `src/lib/lead-history.ts` monta as frases (`buildHistory`) e o resumo "Atendimento agora" (`attendanceOf`), sem IA.
+- `ledger_mark_templates` completa o nome do modelo em mensagem já registrada, quando o consumo é atualizado. Modelo enviado por fora do CRM não conta como resposta da equipe, no card e nos resultados do fluxo.
+- `flow_old_button` diz como começava um fluxo que saiu do ar, para `replacementOf` (`src/lib/flows/match.ts`) achar o que o substituiu. Só para o servidor, com o segredo do webhook.
 
 O esquema `private` guarda as funções de apoio das regras de acesso (`is_admin`, `is_approved`, `sees_all_leads`, `sees_channel`, `member_allows`, `lead_origin`, `phone_key`) e o hash do segredo do webhook.
 
