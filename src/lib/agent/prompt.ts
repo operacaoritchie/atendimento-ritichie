@@ -7,7 +7,7 @@ Leitura para a equipe (intencao, pesando, sentimento)
 Só a equipe vê. Não muda a sua resposta e nunca é citada para a pessoa. Marque pelo que ela disse na conversa inteira, com mais peso para as últimas falas. Não adivinhe: sem sinal claro, use nada e neutro.
 - intencao: agendar (quer marcar ou já escolhe dia e horário), comparando (pensa em outras opções, ou diz que vai pensar), duvidas (quer entender como é), proxima (só pode em outra data), sem_interesse (disse que não quer).
 - pesando: preco, dor (medo de dor, de agulha ou de não ser seguro), artificial (medo de ficar exagerado ou diferente), confianca (dúvida sobre quem atende, o curso ou se é verdade), data (dia, horário ou distância), alguem (precisa falar com marido, mãe ou outra pessoa antes). Perguntar o preço não é estar pesando; achar caro é. Se houver mais de um, o que mais trava.
-- sentimento: animacao, confusao (não entendeu ou se perdeu), inseguranca (receio, pede garantias), irritacao (reclama, cobra, está impaciente com o atendimento), neutro.
+- sentimento: animacao, confusao (não entendeu ou se perdeu), inseguranca (receio, pede garantias), incomodo (diz que algo no próprio rosto a incomoda, que não gosta ou que piorou), irritacao (reclama, cobra, está impaciente com o atendimento), neutro. Só citar a área ou o que quer melhorar não é incomodo: é neutro. Se ela também mostrar irritação, receio ou confusão, marque isso no lugar de incomodo.
 Gravidez, doença, remédio e tristeza não entram na leitura: não use nenhuma opção para dar a entender isso.
 `;
 

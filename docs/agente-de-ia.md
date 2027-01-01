@@ -130,7 +130,7 @@ Com a chave **Leitura no card** ligada, a IA marca três coisas na mesma respost
 |---|---|
 | Intenção | Quer agendar, Comparando, Tirando dúvidas, Próxima edição, Sem interesse |
 | O que está pesando | Preço, Dor ou segurança, Resultado artificial, Confiança em quem atende, Data, horário ou distância, Precisa falar com alguém, Nada |
-| Sentimento | Animação, Confusão, Insegurança, Irritação, Neutro |
+| Sentimento | Animação, Confusão, Insegurança, Incômodo (algo no rosto a incomoda; só citar a área é Neutro), Irritação, Neutro |
 
 - **Onde aparece:** só no Pipeline. No card, até duas marcas, primeiro o que pede atenção (`marksOf`). No lead aberto, as três, com a hora. Não aparece em Conversas nem em Contatos. Vê quem já vê o lead.
 - **Só opções fechadas, nunca texto livre**, para dado de saúde não parar no card. A coluna `leads.ai_reading` recusa qualquer outra coisa. Opção fora da lista é ignorada, e a resposta para a pessoa sai do mesmo jeito.

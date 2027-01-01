@@ -48,7 +48,7 @@ describe('o que a IA marca', () => {
     expect(READING_SCHEMA.required.every((k) => k in READING_SCHEMA.properties)).toBe(true);
   });
   it('o banco aceita exatamente os mesmos códigos', () => {
-    const sql = readFileSync('supabase/migrations/20261231210000_agent_readings.sql', 'utf8');
+    const sql = readFileSync('supabase/migrations/20270101030000_reading_bothered.sql', 'utf8');
     for (const [key, list] of [['intent', INTENTS], ['objection', OBJECTIONS], ['feeling', FEELINGS]] as const) {
       const codes = new RegExp(`ai_reading ->> '${key}' in \\(([^)]*)\\)`).exec(sql)?.[1].match(/\w+/g);
       expect(codes).toEqual(Object.keys(list));
@@ -61,6 +61,8 @@ describe('no card do Pipeline', () => {
     expect(texts({ objection: 'preco', feeling: 'irritacao', intent: 'agendar' })).toEqual(['Irritação', 'Preço']);
     expect(texts({ objection: 'dor', intent: 'agendar', feeling: 'animacao' })).toEqual(['Dor ou segurança', 'Quer agendar']);
     expect(texts({ objection: 'dor', feeling: 'inseguranca' })).toEqual(['Dor ou segurança', 'Insegurança']);
+    expect(texts({ feeling: 'incomodo' })).toEqual(['Incômodo', 'Tirando dúvidas']);
+    expect(marksOf(reading({ feeling: 'incomodo' }))[0].tone).toBe('care');
     expect(texts({})).toEqual(['Tirando dúvidas']);
     for (const intent of Object.keys(INTENTS)) for (const objection of Object.keys(OBJECTIONS)) for (const feeling of Object.keys(FEELINGS)) {
       const n = marksOf(readingOf(intent, objection, feeling)).length;
@@ -121,6 +123,12 @@ describe('nas conversas de verdade', () => {
     await go(db({ on: true }));
     expect(m.askAgent.mock.calls[0][0]).toMatchObject({ reads: true });
     expect(saved()).toEqual([['agent_read', { p_token: 'tk', p_person: 'P', p_data: { intent: 'duvidas', objection: 'preco', feeling: 'neutro' } }]]);
+    expect(m.pushToTeam).not.toHaveBeenCalled();
+  });
+  it('incômodo com o rosto: grava, sem aviso no celular', async () => {
+    answers(reading({ feeling: 'incomodo' }));
+    await go(db({ on: true }));
+    expect(saved()[0][1]).toMatchObject({ p_data: { feeling: 'incomodo' } });
     expect(m.pushToTeam).not.toHaveBeenCalled();
   });
   it('irritação nova: avisa a equipe, sem o que a pessoa escreveu', async () => {

@@ -8,7 +8,7 @@ export const INTENTS = { agendar: 'Quer agendar', comparando: 'Comparando', duvi
 export const OBJECTIONS = {
   preco: 'Preço', dor: 'Dor ou segurança', artificial: 'Resultado artificial', confianca: 'Confiança em quem atende', data: 'Data, horário ou distância', alguem: 'Precisa falar com alguém', nada: 'Nada',
 } as const;
-export const FEELINGS = { animacao: 'Animação', confusao: 'Confusão', inseguranca: 'Insegurança', irritacao: 'Irritação', neutro: 'Neutro' } as const;
+export const FEELINGS = { animacao: 'Animação', confusao: 'Confusão', inseguranca: 'Insegurança', incomodo: 'Incômodo', irritacao: 'Irritação', neutro: 'Neutro' } as const;
 
 export interface AgentReading {
   intent: keyof typeof INTENTS;
