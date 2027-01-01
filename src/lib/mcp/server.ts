@@ -259,13 +259,13 @@ export function registerZerncrmTools(server: McpServer): void {
     {
       title: 'Mover lead de etapa',
       description:
-        'Move um lead para outra etapa (do mesmo pipeline ou de outro). Etapa de ganho ou de perda exige o motivo; no ganho pode levar o valor em reais. Confirme com a pessoa antes de marcar ganho ou perdido.',
+        'Move um lead para outra etapa (do mesmo pipeline ou de outro). Etapa de ganho ou de perda exige o motivo; o ganho exige também o valor em reais, se o card ainda não tiver (0 para cortesia). Confirme com a pessoa antes de marcar ganho ou perdido.',
       inputSchema: z.object({
         id: z.string().describe('O id do lead, como devolvido por buscar_leads.'),
         etapa: z.string().max(60).describe('Nome (ou parte) da etapa de destino.'),
         pipeline: z.string().max(60).optional().describe('Nome do pipeline de destino; sem ele, vale o pipeline em que o lead está.'),
         motivo: z.string().max(200).optional().describe('Motivo do ganho ou da perda (obrigatório nessas etapas).'),
-        valor: z.number().min(0).optional().describe('Valor do negócio em reais, só ao mover para ganho.'),
+        valor: z.number().min(0).optional().describe('Valor da venda em reais, só ao mover para ganho. Obrigatório se o card ainda não tem valor. Não invente: pergunte à pessoa.'),
       }),
       annotations: WRITE,
     },

@@ -31,7 +31,7 @@ import { stagesOfPipeline } from '@/lib/pipelines';
 
 const KIND_LABEL: Record<StageKind, string> = {
   open: 'Em andamento',
-  won: 'Ganho (matrícula)',
+  won: 'Ganho (venda)',
   lost: 'Perdido',
 };
 

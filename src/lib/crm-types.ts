@@ -18,7 +18,7 @@ export interface PipelineStage {
   name: string;
   position: number;
   color: string;
-  /** open = em andamento; won = matriculado; lost = perdido. */
+  /** open = em andamento; won = venda; lost = perdido. */
   kind: StageKind;
   /** Só conta na meta e no Dashboard com data marcada no card. Vale em etapa em andamento. */
   needs_date?: boolean;

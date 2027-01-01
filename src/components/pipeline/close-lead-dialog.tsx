@@ -20,11 +20,11 @@ const selectClass =
 
 export interface CloseResult {
   reason: string;
-  /** Só ao ganhar. `undefined` = não mexer no valor. */
-  value?: number | null;
+  /** Só ao ganhar, e sempre vem: venda sem valor deixaria o faturamento errado. */
+  value?: number;
 }
 
-/** Pergunta o motivo (e o valor, ao matricular) antes de mover o lead para ganho/perda. */
+/** Pergunta o motivo (e o valor, na venda, obrigatório) antes de mover o lead para ganho/perda. */
 export function CloseLeadDialog({
   lead,
   stage,
@@ -69,7 +69,8 @@ function CloseForm({
   const reason = choice === OTHER_REASON ? other.trim() : choice;
   const parsed = parseBRL(valueText);
   const valueInvalid = won && Number.isNaN(parsed);
-  const canSave = reason.length > 0 && !valueInvalid;
+  const valueMissing = won && parsed === null;
+  const canSave = reason.length > 0 && !valueInvalid && !valueMissing;
 
   return (
     <form
@@ -77,11 +78,11 @@ function CloseForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!canSave) return;
-        onConfirm(won ? { reason, value: parsed } : { reason });
+        onConfirm(won && parsed !== null ? { reason, value: parsed } : { reason });
       }}
     >
       <DialogHeader>
-        <DialogTitle>{won ? 'Marcar como matriculado' : 'Marcar como perdido'}</DialogTitle>
+        <DialogTitle>{won ? 'Marcar como venda' : 'Marcar como perdido'}</DialogTitle>
         <DialogDescription>
           {lead.name || 'Este lead'} vai para a etapa “{stage.name}”.
         </DialogDescription>
@@ -117,7 +118,7 @@ function CloseForm({
 
       {won && (
         <label className="block space-y-1.5 text-sm">
-          <span className="text-muted-foreground">Valor da matrícula (opcional)</span>
+          <span className="text-muted-foreground">Valor da venda</span>
           <Input
             value={valueText}
             onChange={(e) => setValueText(e.target.value)}
@@ -125,7 +126,13 @@ function CloseForm({
             inputMode="decimal"
             aria-invalid={valueInvalid}
           />
-          {valueInvalid && <span className="text-xs text-destructive">Valor inválido.</span>}
+          {valueInvalid ? (
+            <span className="text-xs text-destructive">Valor inválido.</span>
+          ) : (
+            <span className="block text-xs text-muted-foreground">
+              É o que entra no faturamento. Se foi cortesia, digite 0.
+            </span>
+          )}
         </label>
       )}
 

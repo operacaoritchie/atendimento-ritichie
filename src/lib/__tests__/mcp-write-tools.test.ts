@@ -156,6 +156,24 @@ describe('moverLead', () => {
     expect(dated.sem_data).toBeUndefined();
   });
 
+  it('venda exige valor, e nada é gravado sem ele; 0 vale, e valor já no card também', async () => {
+    const c = ctx();
+    await expect(moverLead(c, { id: L1, etapa: 'Compra', motivo: 'Indicação' })).rejects.toThrow(/precisa do valor/);
+    await expect(
+      moverLead(ctx(member({ role: 'member', can_view_results: false })), { id: L1, etapa: 'Compra', motivo: 'Indicação' }),
+    ).rejects.toThrow(/pela tela do CRM/);
+    expect(c.db.writes).toEqual([]);
+
+    await moverLead(c, { id: L1, etapa: 'Compra', motivo: 'Cortesia', valor: 0 });
+    expect(c.db.writes[0].values).toMatchObject({ stage_id: S_WON, deal_value: 0 });
+
+    const d = data();
+    d.tables.leads = d.tables.leads.map((l) => (l.id === L1 ? { ...l, deal_value: 750 } : l));
+    const has = ctx(member(), d);
+    await moverLead(has, { id: L1, etapa: 'Compra', motivo: 'Indicação' });
+    expect(has.db.writes[0].values).toEqual({ stage_id: S_WON, closed_reason: 'Indicação' });
+  });
+
   it('ganho e perda exigem motivo, e nada é gravado sem ele', async () => {
     const c = ctx();
     await expect(moverLead(c, { id: L1, etapa: 'Compra' })).rejects.toThrow(/informe o motivo/);

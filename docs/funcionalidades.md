@@ -39,7 +39,7 @@ Limites conhecidos: o valor em R$ é escondido na tela, não no banco; lead sem 
 - **Cartão do lead:** uma faixa lateral com a cor do estado (crítico, atenção ou nenhum) e uma única linha de alerta, escolhida por prioridade: espera crítica, ação atrasada, data marcada atrasada, janela grátis da Meta por fechar ou por abrir, espera em atenção, ação de hoje. Mostra também nome, contato, valor, responsável, etiqueta principal e tempo na etapa.
 - **Densidade compacta:** um lead por linha.
 - **Painel do lead:** barra de etapas no topo (tocar move o lead), valor, motivo, data marcada, próxima ação, etiquetas, notas, jornada e os eventos enviados à Meta.
-- Mover para uma etapa de ganho ou perda pede o motivo (e o valor, no ganho). Cada coluna soma o valor dos negócios.
+- Mover para uma etapa de ganho ou perda pede o motivo. No ganho pede também o valor, obrigatório (0 para cortesia), e uma venda não pode ficar sem ele depois: é o que entra no faturamento. Vale na tela e no assistente. Cada coluna soma o valor dos negócios.
 - **Filtros:** busca, responsável, etiqueta, campanha, aguardando resposta, ação atrasada e janela grátis.
 - **Radar:** selo "Espera há…" (a última mensagem é do lead; aparece com 1 h e fica crítico com 24 h) e "Esfriando…" (a última é nossa; aparece com 2 dias e fica crítico com 7), com uma faixa de contadores que funciona como filtro.
 

@@ -208,6 +208,11 @@ export function DealSection({ lead, stage }: { lead: Lead; stage?: PipelineStage
       return;
     }
     if (parsed === lead.deal_value) return;
+    if (parsed === null && stage?.kind === 'won') {
+      toast.error('Venda precisa de valor: é o que entra no faturamento. Se foi cortesia, digite 0.');
+      setValue(lead.deal_value !== null ? formatBRL(lead.deal_value) : '');
+      return;
+    }
     update.mutate({ id: lead.id, patch: { deal_value: parsed } });
   }
 
@@ -242,7 +247,7 @@ export function DealSection({ lead, stage }: { lead: Lead; stage?: PipelineStage
       <div className="space-y-3">
         {showValue && (
         <label className="block space-y-1.5 text-sm">
-          <span className="text-xs text-muted-foreground">Valor da matrícula</span>
+          <span className="text-xs text-muted-foreground">{stage?.kind === 'won' ? 'Valor da venda' : 'Valor'}</span>
           <Input
             value={value}
             onChange={(e) => setValue(e.target.value)}

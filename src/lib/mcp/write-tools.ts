@@ -75,7 +75,7 @@ function cleanColor(value: string | undefined, fallback: string): string {
   return value.toLowerCase();
 }
 
-type LeadLite = Pick<Lead, 'id' | 'name' | 'stage_id' | 'platform' | 'account_id' | 'conversation_id' | 'call_at'>;
+type LeadLite = Pick<Lead, 'id' | 'name' | 'stage_id' | 'platform' | 'account_id' | 'conversation_id' | 'call_at' | 'deal_value'>;
 
 /** O lead, como a pessoa o enxerga. O que o banco não devolve é tratado como inexistente. */
 export async function loadLead(db: SupabaseClient, rawId: string): Promise<LeadLite> {
@@ -83,7 +83,7 @@ export async function loadLead(db: SupabaseClient, rawId: string): Promise<LeadL
   if (!UUID.test(id)) throw new McpToolError('Informe o id do lead (o campo "id" que a busca devolve).');
   const { data, error } = await db
     .from('leads')
-    .select('id, name, stage_id, platform, account_id, conversation_id, call_at')
+    .select('id, name, stage_id, platform, account_id, conversation_id, call_at, deal_value')
     .eq('id', id)
     .maybeSingle();
   dbFail(error, 'ler o lead');
@@ -165,6 +165,13 @@ export async function moverLead(ctx: McpContext, args: MoverLeadArgs) {
     if (!canViewResults(ctx.me)) throw new McpToolError('Seu acesso não inclui os valores em R$.');
     if (!Number.isFinite(args.valor) || args.valor < 0) throw new McpToolError('O valor precisa ser um número igual ou maior que zero.');
     patch.deal_value = Math.round(args.valor * 100) / 100;
+  } else if (target.kind === 'won' && (lead.deal_value ?? null) === null) {
+    // Venda sem valor entraria como R$ 0 no faturamento sem ninguém perceber.
+    throw new McpToolError(
+      canViewResults(ctx.me)
+        ? 'Venda precisa do valor: informe quanto foi (0 se foi cortesia). É o que entra no faturamento.'
+        : 'Venda precisa do valor, e o seu acesso não inclui os valores em R$. Mova o card pela tela do CRM, que pergunta o valor.',
+    );
   }
 
   const { data, error } = await ctx.db.from('leads').update(patch).eq('id', lead.id).select('id');
